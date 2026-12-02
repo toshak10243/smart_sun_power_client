@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/network/api_client.dart';
+import '../../core/navigation/notification_navigation.dart';
 
 class NotificationScreen extends StatefulWidget {
   const NotificationScreen({Key? key}) : super(key: key);
@@ -222,6 +223,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                           ),
                         ),
                         child: ListTile(
+                          onTap:()async{NotificationNavigation.open('${n['type']??''}',n['reference_id']?.toString());try{await _apiClient.dio.patch('/notifications/${n['id']}/read');if(mounted)setState(()=>n['is_read']=1);}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not mark notification as read.')));}},
                           contentPadding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 8),
                           leading: Container(

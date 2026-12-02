@@ -30,11 +30,12 @@ async function createProjectFile(connection, data) {
             file_number, lead_id, customer_name, phone_number, reference_name,
             reference_phone, aen_office, k_number, connection_category, property_type,
             current_sanctioned_load, modification_type, is_in_modification, phase_type,
-            is_loan, total_project_cost, kw_with_subsidy, kw_without_subsidy,
+            is_loan, loan_amount, loan_bank_name, extended_load_kw, modification_remarks,
+            total_project_cost, kw_with_subsidy, kw_without_subsidy,
             panel_company, panel_wattage, inverter_company, inverter_capacity_kw,
             inverter_phase, structure_height_front, structure_height_back, other_site_notes,
-            current_stage, stage_status, file_status, created_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            current_stage, stage_status, file_status, rate_approval_status, created_by, workflow_version
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     const values = [
@@ -53,6 +54,10 @@ async function createProjectFile(connection, data) {
         data.is_in_modification ? 1 : 0,
         data.phase_type || '1 Phase',
         data.is_loan ? 1 : 0,
+        data.loan_amount || null,
+        data.loan_bank_name || null,
+        data.extended_load_kw || null,
+        data.modification_remarks || null,
         data.total_project_cost || 0.0,
         data.kw_with_subsidy || 0.0,
         data.kw_without_subsidy || 0.0,
@@ -67,7 +72,9 @@ async function createProjectFile(connection, data) {
         data.current_stage !== undefined ? data.current_stage : 1,
         data.stage_status || 'Pending',
         data.file_status || 'Active',
-        data.created_by
+        data.rate_approval_status || 'Pending',
+        data.created_by,
+        data.workflow_version || 1
     ];
 
     const [result] = await connection.query(sql, values);
@@ -129,6 +136,8 @@ async function getQueueByRole(db, roleName, userId) {
         roleCondition = `(sd.assigned_role = ? AND (pf.current_stage != 0 OR pf.sub_pipeline_step IN ('Step A', 'Step C') OR pf.sub_pipeline_step IS NULL))`;
     } else if (roleName === 'Back Office Field') {
         roleCondition = `(sd.assigned_role = ? OR (pf.current_stage = 0 AND pf.sub_pipeline_step = 'Step B'))`;
+    } else if (roleName === 'Accounts') {
+        roleCondition = `(sd.assigned_role = ? OR pf.current_stage IN (5, 7, 15))`;
     }
 
     const sql = `
@@ -141,9 +150,15 @@ async function getQueueByRole(db, roleName, userId) {
         LEFT JOIN file_stage_logs fsl ON fsl.file_id = pf.id 
              AND fsl.id = (SELECT MAX(id) FROM file_stage_logs WHERE file_id = pf.id)
         WHERE (
-            ${roleCondition}
-            OR ? = 'Super Admin'
-            OR pf.id IN (SELECT DISTINCT file_id FROM file_stage_logs WHERE performed_by = ?)
+            (? = 'Super Admin')
+            OR (
+                (${roleCondition})
+                AND (pf.rate_approval_status = 'Approved')
+            )
+            OR (
+                pf.id IN (SELECT DISTINCT file_id FROM file_stage_logs WHERE performed_by = ?)
+                AND (pf.rate_approval_status = 'Approved')
+            )
         )
         ORDER BY pf.id DESC
     `;
@@ -328,13 +343,20 @@ async function toggleExpenseClear(db, expenseId, userId) {
     return newStatus;
 }
 
-// 12. Rate approval
-async function updateRateApproval(db, fileId, status, userId, remarks) {
-    await db.query(`
+// 12. Rate approval & Step 0 Entry Gate Decision
+async function updateRateApproval(db, fileId, status, userId, remarks, fileStatus = 'Active', currentStage = null) {
+    let sql = `
         UPDATE project_files 
-        SET rate_approval_status = ?, rate_approved_by = ?, updated_at = NOW()
-        WHERE id = ?
-    `, [status, userId, fileId]);
+        SET rate_approval_status = ?, file_status = ?, rate_approved_by = ?, rate_approved_at = NOW(), rate_approval_remarks = ?, updated_at = NOW()
+    `;
+    const params = [status, fileStatus, userId, remarks || null];
+    if (currentStage !== null && currentStage !== undefined) {
+        sql += `, current_stage = ?`;
+        params.push(currentStage);
+    }
+    sql += ` WHERE id = ?`;
+    params.push(fileId);
+    await db.query(sql, params);
     return true;
 }
 

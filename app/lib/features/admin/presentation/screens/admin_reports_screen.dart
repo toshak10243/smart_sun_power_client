@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'closed_leads_screen.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -500,6 +501,7 @@ class _AdminReportsScreenState extends State<AdminReportsScreen>
         elevation: 0,
         backgroundColor: AppColors.card,
         actions: [
+          IconButton(tooltip:'Closed leads report',onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ClosedLeadsScreen())),icon:const Icon(Icons.fact_check_outlined)),
           IconButton(
             icon: const Icon(Icons.refresh_rounded, color: AppColors.primary),
             onPressed: _fetchReportData,

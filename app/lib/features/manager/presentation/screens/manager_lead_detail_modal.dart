@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../shared_widgets/won_stage_dialog.dart';
+import '../../../../shared_widgets/lead_stage_dialog.dart';
+import '../../../../shared_widgets/lead_project_button.dart';
 import '../../data/manager_lead_service.dart';
 
 class ManagerLeadDetailModal extends StatefulWidget {
@@ -35,6 +37,9 @@ class _ManagerLeadDetailModalState extends State<ManagerLeadDetailModal>
     'Contacted',
     'Follow-up Pending',
     'Site Visit Scheduled',
+    'Site Visit Completed',
+    'No Response',
+    'In Progress',
     'Quotation Sent',
     'Negotiation',
     'Won',
@@ -83,11 +88,32 @@ class _ManagerLeadDetailModalState extends State<ManagerLeadDetailModal>
   }
 
   Future<void> _handleQuickUpdate() async {
+    if (_isSubmitting) return;
+    if (_status.isNotEmpty && _status != 'Won') {
+      setState(() => _isSubmitting = true);
+      try {
+        final changed = await LeadStageDialog.show(
+            context, int.parse('${widget.lead['id']}'), _status,
+            allowReopen: true);
+        if (changed && mounted) {
+          widget.onUpdate();
+          Navigator.pop(context);
+        }
+      } finally {
+        if (mounted) setState(() => _isSubmitting = false);
+      }
+      return;
+    }
     if (_status == 'Won') {
-      Navigator.pop(context);
-      WonStageDialog.show(context, widget.lead, () {
-        widget.onUpdate();
-      });
+      setState(() => _isSubmitting = true);
+      try {
+        await WonStageDialog.show(context, widget.lead, () {
+          widget.onUpdate();
+          if (mounted) Navigator.pop(context);
+        });
+      } finally {
+        if (mounted) setState(() => _isSubmitting = false);
+      }
       return;
     }
     final note = _remarkController.text.trim();
@@ -348,6 +374,27 @@ class _ManagerLeadDetailModalState extends State<ManagerLeadDetailModal>
                         const SizedBox(height: 16),
 
                         // Manager Quick Update Box
+                        if (widget.lead['status'] == 'Won')
+                          LeadProjectButton(
+                              leadId: int.parse('${widget.lead['id']}'),
+                              lead: widget.lead,
+                              onChanged: widget.onUpdate),
+                        if (LeadStageRules.closed
+                            .contains(widget.lead['status']))
+                          OutlinedButton.icon(
+                              onPressed: () async {
+                                final changed = await LeadStageDialog.show(
+                                    context,
+                                    int.parse('${widget.lead['id']}'),
+                                    'Contacted',
+                                    allowReopen: true);
+                                if (changed && mounted) {
+                                  widget.onUpdate();
+                                  Navigator.pop(context);
+                                }
+                              },
+                              icon: const Icon(Icons.replay),
+                              label: const Text('Reopen lead')),
                         Container(
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
@@ -383,7 +430,8 @@ class _ManagerLeadDetailModalState extends State<ManagerLeadDetailModal>
                                 onChanged: (val) {
                                   if (val == 'Won') {
                                     Navigator.pop(context);
-                                    WonStageDialog.show(context, widget.lead, () {
+                                    WonStageDialog.show(context, widget.lead,
+                                        () {
                                       widget.onUpdate();
                                     });
                                     return;

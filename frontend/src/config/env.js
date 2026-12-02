@@ -5,7 +5,7 @@ export const BASE_SERVER_URL = isDevelopment
   ? "http://localhost:5000" 
   : "https://smartsunpower.tech";
 
-export const API_BASE_URL = `${BASE_SERVER_URL}/api`;
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || `${BASE_SERVER_URL}/api`;
 export const UPLOAD_BASE_URL = `${BASE_SERVER_URL}/uploads`;
 
 export default {

@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import '../network/api_client.dart';
+import '../utils/storage_service.dart';
 
 // ======================================================
 // Background handler — top-level function hona zaroori hai
@@ -15,6 +17,25 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 }
 
 class FirebaseMessagingService {
+  static bool _tokenListenerRegistered = false;
+  static Future<void> syncToken() async {
+    try {
+      final session = await StorageService.getToken();
+      if (session == null || session.isEmpty) return;
+      final token = await _messaging.getToken();
+      if (token != null)
+        await ApiClient()
+            .dio
+            .put('/users/fcm-token', data: {'fcm_token': token});
+      if (!_tokenListenerRegistered) {
+        _tokenListenerRegistered = true;
+        _messaging.onTokenRefresh.listen((_) => syncToken());
+      }
+    } catch (error) {
+      print('FCM token sync unavailable: $error');
+    }
+  }
+
   static final FirebaseMessaging _messaging = FirebaseMessaging.instance;
   static final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
@@ -123,7 +144,6 @@ class FirebaseMessagingService {
   static Future<String?> getToken() async {
     try {
       final token = await _messaging.getToken();
-      print('FCM Token: $token');
       return token;
     } catch (e) {
       print('FCM: Token fetch error: $e');
@@ -161,6 +181,7 @@ class FirebaseMessagingService {
           icon: '@mipmap/ic_launcher',
           playSound: true,
           enableVibration: true,
+          styleInformation: BigTextStyleInformation(notification.body ?? ''),
         ),
       ),
       // Payload mein data bhejo taaki tap pe navigate ho sake

@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../auth/providers/auth_provider.dart';
 import '../../data/manager_dashboard_service.dart';
+import '../../../admin/presentation/screens/management_tools_screen.dart';
 
 class ManagerDashboardScreen extends ConsumerStatefulWidget {
   const ManagerDashboardScreen({Key? key}) : super(key: key);
@@ -398,6 +399,7 @@ class _ManagerDashboardScreenState
         elevation: 0,
         backgroundColor: AppColors.card,
         actions: [
+          IconButton(tooltip:'Management tools',onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ManagementToolsScreen())),icon:const Icon(Icons.workspaces_outline)),
           IconButton(
             icon: const Icon(Icons.ios_share_rounded,
                 color: AppColors.primary, size: 20),

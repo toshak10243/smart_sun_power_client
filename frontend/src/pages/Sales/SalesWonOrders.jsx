@@ -304,7 +304,7 @@ export default function SalesWonOrders() {
                         startIcon={<TimelineIcon />}
                         onClick={() => handleOpenTracker(file.lead_id)}
                       >
-                        Tracker
+                        Add / View Payments
                       </Button>
                       <Button
                         size="small"
@@ -327,6 +327,8 @@ export default function SalesWonOrders() {
       {/* Stepper Modal */}
       {trackerOpen && (
         <SalesLiveTrackerModal
+          initialTab={2}
+          onChanged={loadFiles}
           open={trackerOpen}
           onClose={() => setTrackerOpen(false)}
           leadId={selectedLeadId}

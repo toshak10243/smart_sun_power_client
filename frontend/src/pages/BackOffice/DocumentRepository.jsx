@@ -1638,7 +1638,7 @@ export default function DocumentRepository() {
               <Box
                 component="img"
                 src={getFullUrl(previewDoc.file_url)}
-                alt={previewDoc.original_filename}
+                alt={previewDoc?.original_filename || 'Document'}
                 sx={{
                   maxWidth: "100%",
                   maxHeight: 520,

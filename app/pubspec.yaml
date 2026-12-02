@@ -1,7 +1,7 @@
 name: solar_crm_mobile
 description: "Professional Solar CRM Mobile App"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.3+4
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -17,6 +17,9 @@ dependencies:
 
   # Image Picker for Profile Uploads (Camera / Gallery)
   image_picker: ^1.1.2
+  geolocator: ^13.0.2
+  geocoding: ^3.0.0
+  image: ^4.3.0
 
   # Permanent File Storage Access
   path_provider: ^2.1.2
@@ -51,6 +54,9 @@ dependencies:
   # Cached Network Image (For Profile Photos & URLs)
   cached_network_image: ^3.3.1
   package_info_plus: ^9.0.1
+  file_picker: ^11.0.3
+  csv: ^8.0.0
+  excel: ^4.0.6
 
 dev_dependencies:
   flutter_test:

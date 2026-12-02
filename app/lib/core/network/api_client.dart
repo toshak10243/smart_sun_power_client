@@ -3,6 +3,7 @@ import '../constants/api_endpoints.dart';
 import '../utils/storage_service.dart';
 
 class ApiClient {
+  static void Function()? onUnauthorized;
   late final Dio dio;
 
   ApiClient() {
@@ -28,8 +29,25 @@ class ApiClient {
           return handler.next(options);
         },
         onError: (DioException error, handler) async {
+          final response = error.response;
+          if (response != null && response.data is! Map) {
+            response.data = {
+              'success': false,
+              'message':
+                  'Server request failed (${response.statusCode}). Please retry.'
+            };
+          }
           if (error.response?.statusCode == 401) {
+            final activeToken = await StorageService.getToken();
+            final failedToken =
+                error.requestOptions.headers['Authorization']?.toString();
+            if (activeToken != null &&
+                failedToken != null &&
+                failedToken != 'Bearer $activeToken')
+              return handler.next(error);
             await StorageService.clearSession();
+            if (!error.requestOptions.path.startsWith('/auth/'))
+              onUnauthorized?.call();
             return handler.next(error);
           }
 
@@ -37,8 +55,11 @@ class ApiClient {
           // fallback to the connected local development backend (via ADB reverse / USB port 5000)
           final requestPath = error.requestOptions.path;
           final currentBase = error.requestOptions.baseUrl;
-          if (error.response?.statusCode == 404 &&
-              (requestPath.contains('/files') || requestPath.contains('/settings/app-update')) &&
+          if (ApiEndpoints.isLocal &&
+              error.response?.statusCode == 404 &&
+              !requestPath.startsWith('/files/web') &&
+              (requestPath.contains('/files') ||
+                  requestPath.contains('/settings/app-update')) &&
               !currentBase.contains('127.0.0.1')) {
             try {
               final newOptions = Options(

@@ -16,6 +16,10 @@ import {
   Alert,
   Collapse,
   IconButton,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
 } from "@mui/material";
 import {
   PriceCheckRounded as RateIcon,
@@ -25,6 +29,9 @@ import {
   KeyboardArrowDownRounded as DownIcon,
   KeyboardArrowUpRounded as UpIcon,
   RefreshRounded as RefreshIcon,
+  WbSunnyRounded as SunIcon,
+  BoltRounded as BoltIcon,
+  AssignmentRounded as ModIcon,
 } from "@mui/icons-material";
 import { getMyQueue, updateRateApproval } from "../../services/projectFileService";
 import RemarkValidationModal from "./RemarkValidationModal";
@@ -36,8 +43,9 @@ export default function AdminRateApprovalGate() {
   const [expanded, setExpanded] = useState(true);
   const [filterView, setFilterView] = useState("pending"); // "pending" | "all"
 
-  // Remark Modal
+  // Remark & Confirm Modals
   const [remarkModalOpen, setRemarkModalOpen] = useState(false);
+  const [confirmApproveOpen, setConfirmApproveOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState(null);
   const [pendingAction, setPendingAction] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
@@ -69,10 +77,10 @@ export default function AdminRateApprovalGate() {
   const handleActionClick = (file, action) => {
     setSelectedFile(file);
     setPendingAction(action);
-    if (action === "Hold" || action === "Cancel") {
-      setRemarkModalOpen(true);
+    if (action === "Approve") {
+      setConfirmApproveOpen(true);
     } else {
-      executeRateApproval(file, action);
+      setRemarkModalOpen(true);
     }
   };
 
@@ -84,6 +92,7 @@ export default function AdminRateApprovalGate() {
         remarks,
       });
       setRemarkModalOpen(false);
+      setConfirmApproveOpen(false);
       loadData();
     } catch (err) {
       alert(err.response?.data?.message || err.message || "Rate action failed");
@@ -228,9 +237,33 @@ export default function AdminRateApprovalGate() {
                     return (
                       <TableRow key={file.id} hover>
                         <TableCell>
-                          <Typography variant="body2" fontWeight={700} color="#0B3A63">
-                            {file.file_number}
-                          </Typography>
+                          <Stack direction="row" spacing={0.8} alignItems="center" flexWrap="wrap" sx={{ mb: 0.3 }}>
+                            <Typography variant="body2" fontWeight={700} color="#0B3A63">
+                              {file.file_number}
+                            </Typography>
+                            {file.is_in_modification || file.modification_type === "Load Extension" ? (
+                              <Chip
+                                size="small"
+                                icon={<BoltIcon sx={{ fontSize: "13px !important", color: "#B45309 !important" }} />}
+                                label={file.extended_load_kw ? `Load File (+${file.extended_load_kw} kW)` : "Load File"}
+                                sx={{ height: 20, fontSize: "0.68rem", fontWeight: 800, bgcolor: "#FEF3C7", color: "#B45309", border: "1px solid #FCD34D" }}
+                              />
+                            ) : file.modification_type === "Name Transfer" ? (
+                              <Chip
+                                size="small"
+                                icon={<ModIcon sx={{ fontSize: "13px !important", color: "#7C3AED !important" }} />}
+                                label="Name Transfer File"
+                                sx={{ height: 20, fontSize: "0.68rem", fontWeight: 800, bgcolor: "#EDE9FE", color: "#7C3AED", border: "1px solid #DDD6FE" }}
+                              />
+                            ) : (
+                              <Chip
+                                size="small"
+                                icon={<SunIcon sx={{ fontSize: "13px !important", color: "#15803D !important" }} />}
+                                label={`Solar File (${file.solar_capacity || 3} kW)`}
+                                sx={{ height: 20, fontSize: "0.68rem", fontWeight: 800, bgcolor: "#DCFCE7", color: "#15803D", border: "1px solid #86EFAC" }}
+                              />
+                            )}
+                          </Stack>
                           <Typography variant="caption" color="text.secondary">
                             Stage {file.current_stage}
                           </Typography>
@@ -277,24 +310,26 @@ export default function AdminRateApprovalGate() {
                           />
                         </TableCell>
                         <TableCell align="right">
-                          <Stack direction="row" spacing={0.8} justifyContent="flex-end">
+                          <Stack direction="row" spacing={1} justifyContent="flex-end" alignItems="center" sx={{ flexWrap: "nowrap" }}>
                             {!isApproved ? (
                               <>
                                 <Button
                                   size="small"
                                   variant="contained"
-                                  color="success"
-                                  startIcon={<ApproveIcon sx={{ fontSize: "14px !important" }} />}
+                                  startIcon={<ApproveIcon sx={{ fontSize: "16px !important", color: "#FFFFFF !important" }} />}
                                   onClick={() => handleActionClick(file, "Approve")}
                                   sx={{
-                                    height: 28,
-                                    px: 1.2,
+                                    height: 32,
+                                    px: 1.8,
                                     fontWeight: 700,
-                                    fontSize: "0.72rem",
-                                    borderRadius: "6px",
+                                    fontSize: "0.78rem",
+                                    borderRadius: "7px",
                                     textTransform: "none",
-                                    backgroundColor: "#16A34A",
-                                    "&:hover": { backgroundColor: "#15803D" },
+                                    whiteSpace: "nowrap",
+                                    backgroundColor: "#16A34A !important",
+                                    color: "#FFFFFF !important",
+                                    boxShadow: "0 2px 4px rgba(22, 163, 74, 0.25)",
+                                    "&:hover": { backgroundColor: "#15803D !important" },
                                   }}
                                 >
                                   Approve Rate
@@ -302,19 +337,20 @@ export default function AdminRateApprovalGate() {
                                 <Button
                                   size="small"
                                   variant="outlined"
-                                  color="warning"
-                                  startIcon={<HoldIcon sx={{ fontSize: "14px !important" }} />}
+                                  startIcon={<HoldIcon sx={{ fontSize: "16px !important" }} />}
                                   onClick={() => handleActionClick(file, "Hold")}
                                   sx={{
-                                    height: 28,
-                                    px: 1.2,
+                                    height: 32,
+                                    px: 1.5,
                                     fontWeight: 700,
-                                    fontSize: "0.72rem",
-                                    borderRadius: "6px",
+                                    fontSize: "0.78rem",
+                                    borderRadius: "7px",
                                     textTransform: "none",
-                                    borderColor: "#D97706",
-                                    color: "#D97706",
-                                    "&:hover": { backgroundColor: "#FEF3C7" },
+                                    whiteSpace: "nowrap",
+                                    borderColor: "#F59E0B",
+                                    backgroundColor: "#FFFBEB",
+                                    color: "#B45309 !important",
+                                    "&:hover": { backgroundColor: "#FEF3C7", borderColor: "#D97706" },
                                   }}
                                 >
                                   Hold
@@ -322,19 +358,20 @@ export default function AdminRateApprovalGate() {
                                 <Button
                                   size="small"
                                   variant="outlined"
-                                  color="error"
-                                  startIcon={<CancelIcon sx={{ fontSize: "14px !important" }} />}
+                                  startIcon={<CancelIcon sx={{ fontSize: "16px !important" }} />}
                                   onClick={() => handleActionClick(file, "Cancel")}
                                   sx={{
-                                    height: 28,
-                                    px: 1.2,
+                                    height: 32,
+                                    px: 1.5,
                                     fontWeight: 700,
-                                    fontSize: "0.72rem",
-                                    borderRadius: "6px",
+                                    fontSize: "0.78rem",
+                                    borderRadius: "7px",
                                     textTransform: "none",
-                                    borderColor: "#DC2626",
-                                    color: "#DC2626",
-                                    "&:hover": { backgroundColor: "#FEE2E2" },
+                                    whiteSpace: "nowrap",
+                                    borderColor: "#F87171",
+                                    backgroundColor: "#FEF2F2",
+                                    color: "#B91C1C !important",
+                                    "&:hover": { backgroundColor: "#FEE2E2", borderColor: "#DC2626" },
                                   }}
                                 >
                                   Cancel
@@ -365,6 +402,60 @@ export default function AdminRateApprovalGate() {
         onSubmit={handleRemarkSubmit}
         loading={actionLoading}
       />
+
+      {/* Step 0 Entry Gate Pop-up Confirmation Dialog for Approve */}
+      <Dialog
+        open={confirmApproveOpen}
+        onClose={() => !actionLoading && setConfirmApproveOpen(false)}
+        maxWidth="xs"
+        fullWidth
+        slotProps={{
+          paper: { sx: { borderRadius: 3, p: 1 } },
+        }}
+      >
+        <DialogTitle sx={{ fontWeight: 800, color: "#0B3A63", pb: 1 }}>
+          Confirm File Clearance (Step 0)
+        </DialogTitle>
+        <DialogContent sx={{ pt: 1 }}>
+          <Typography variant="body2" sx={{ color: "#334155", mb: 2 }}>
+            Are you sure you want to approve file <b>{selectedFile?.file_number}</b> for customer <b>{selectedFile?.customer_name}</b>?
+          </Typography>
+          <Box sx={{ p: 1.5, bgcolor: "#F0FDF4", border: "1px solid #BBF7D0", borderRadius: 2 }}>
+            <Typography variant="caption" sx={{ color: "#166534", fontWeight: 700, display: "block" }}>
+              AUTOMATIC ROUTING DESTINATION:
+            </Typography>
+            <Typography variant="body2" sx={{ color: "#15803D", fontWeight: 800 }}>
+              {selectedFile?.is_in_modification || (selectedFile?.modification_type && selectedFile?.modification_type !== "None")
+                ? "➔ Track 1 (Part B Short Track: File Online — Jitu Ji)"
+                : "➔ Track 2, Stage 1 (File Online — Jitu Ji)"}
+            </Typography>
+          </Box>
+        </DialogContent>
+        <DialogActions sx={{ p: 2, borderTop: "1px solid #E2E8F0" }}>
+          <Button
+            onClick={() => setConfirmApproveOpen(false)}
+            variant="outlined"
+            disabled={actionLoading}
+            sx={{ textTransform: "none", fontWeight: 700 }}
+          >
+            Cancel
+          </Button>
+          <Button
+            onClick={() => executeRateApproval(selectedFile, "Approve")}
+            variant="contained"
+            disabled={actionLoading}
+            startIcon={actionLoading ? <CircularProgress size={16} color="inherit" /> : <ApproveIcon />}
+            sx={{
+              textTransform: "none",
+              fontWeight: 800,
+              backgroundColor: "#16A34A",
+              "&:hover": { backgroundColor: "#15803D" },
+            }}
+          >
+            {actionLoading ? "Clearing File..." : "Yes — File Cleared"}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

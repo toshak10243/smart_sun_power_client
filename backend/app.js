@@ -55,6 +55,7 @@ app.use("/api/settings", settingsRoutes);
 app.use("/api/leads", leadRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/notifications", notificationRoutes);
+app.use("/api/files/web", require("./routes/webWorkflowRoutes"));
 app.use("/api/files", projectFileRoutes);
 
 // ======================================

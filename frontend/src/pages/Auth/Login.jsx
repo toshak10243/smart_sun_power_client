@@ -380,7 +380,7 @@ const Login = () => {
 
           <Button
             component="a"
-            href="/solar_crm.apk"
+            href="/solar_crm.apk?v=4"
             download="solar_crm.apk"
             variant="outlined"
             size="small"

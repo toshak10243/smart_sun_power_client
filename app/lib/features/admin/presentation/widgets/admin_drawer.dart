@@ -274,6 +274,7 @@ class AdminDrawer extends ConsumerWidget {
 
                 // SECTION 4: ADMINISTRATION
                 _buildSectionHeader('ADMINISTRATION'),
+                _buildDrawerItem(icon:Icons.workspaces_outline,activeIcon:Icons.workspaces,title:'Management tools',subtitle:'Closed reports, import & settings',index:8),
                 _buildDrawerItem(
                   icon: Icons.manage_accounts_outlined,
                   activeIcon: Icons.manage_accounts_rounded,

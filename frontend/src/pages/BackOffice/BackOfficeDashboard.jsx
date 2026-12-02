@@ -4,7 +4,7 @@
 // ============================================================================
 
 import React, { useState, useEffect, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Box,
   Typography,
@@ -68,6 +68,15 @@ import {
   EngineeringRounded as InstallIcon,
   MonetizationOnRounded as PaidIcon,
   ReceiptLongRounded as ReceiptIcon,
+  DownloadRounded as DownloadIcon,
+  CloudUploadRounded as UploadIcon,
+  DescriptionRounded as DocIcon,
+  PictureAsPdfRounded as PdfIcon,
+  EngineeringRounded as TechIcon,
+  WbSunnyRounded as SunIcon,
+  BoltRounded as BoltIcon,
+  AssignmentRounded as ModIcon,
+  PowerRounded as PlugIcon,
 } from "@mui/icons-material";
 
 import { useAuth } from "../../context/AuthContext";
@@ -78,10 +87,12 @@ import {
   addProjectPayment,
   verifyProjectPayment,
   togglePaymentClear,
+  uploadProjectDocument,
 } from "../../services/projectFileService";
 
 import AdminRateApprovalGate from "../../components/BackOffice/AdminRateApprovalGate";
 import RemarkValidationModal from "../../components/BackOffice/RemarkValidationModal";
+import FileSummaryPrintModal from "../../components/BackOffice/FileSummaryPrintModal";
 
 // Persona Dedicated Desks
 import AccountsLedgerDesk from "./AccountsLedgerDesk";
@@ -129,7 +140,7 @@ const STAGES_METADATA = [
   { stage: 9, name: "Work Completion at AEN Office", desk: "Back Office Field", deskKey: "field", color: "#EA580C" },
   { stage: 10, name: "Loan 2nd Check (Disbursement Docs)", desk: "Loan Officer", deskKey: "loan", color: "#2563EB" },
   { stage: 11, name: "Meter Installed", desk: "Back Office Field", deskKey: "field", color: "#EA580C" },
-  { stage: 12, name: "Plant Start", desk: "Back Office Field", deskKey: "field", color: "#EA580C" },
+  { stage: 12, name: "Plant Start", desk: "Installation Lead", deskKey: "installation", color: "#D97706" },
   { stage: 13, name: "WiFi Connected", desk: "Back Office Field", deskKey: "field", color: "#EA580C" },
   { stage: 14, name: "Customer Explanation", desk: "Back Office Field", deskKey: "field", color: "#EA580C" },
   { stage: 15, name: "Payment Check-up & Ledger Verification", desk: "Accounts", deskKey: "accounts", color: "#16A34A" },
@@ -164,11 +175,26 @@ export default function BackOfficeDashboard() {
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
+  // Category Filter via URL / Tabs
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [categoryFilter, setCategoryFilter] = useState(searchParams.get("filter") || "all");
+
+  useEffect(() => {
+    const f = searchParams.get("filter") || "all";
+    setCategoryFilter(f);
+  }, [searchParams]);
+
+  // One-Click Lead Summary PDF Modal
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+
   // File Detail Modal
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [detailFileId, setDetailFileId] = useState(null);
   const [fileDetailData, setFileDetailData] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [uploadDocLoading, setUploadDocLoading] = useState(false);
+  const [modalDocType, setModalDocType] = useState("Site Photo");
+  const [modalDocFile, setModalDocFile] = useState(null);
 
   // Remark Validation Modal for Hold / Cancel
   const [remarkModalOpen, setRemarkModalOpen] = useState(false);
@@ -205,27 +231,88 @@ export default function BackOfficeDashboard() {
 
   useEffect(() => {
     loadData();
+    // 10-second silent background polling so page updates automatically without manual refresh
+    const pollInterval = setInterval(() => {
+      getMyQueue()
+        .then((res) => {
+          if (res && res.files) setFiles(res.files);
+        })
+        .catch(() => {});
+    }, 10000);
+    return () => clearInterval(pollInterval);
   }, []);
 
-  // Compute Top KPI Metrics
+  // Compute Top KPI Metrics & Category Counts
   const totalFiles = files.length;
   const pendingFiles = files.filter((f) => f.file_status === "Active" || f.stage_status === "Pending");
   const overdueFiles = files.filter((f) => f.sla_color === "red" || (f.hours_remaining !== undefined && f.hours_remaining <= 0));
   const holdFiles = files.filter((f) => f.file_status === "On Hold" || f.stage_status === "Hold");
   const completedFiles = files.filter((f) => f.file_status === "Completed" || f.current_stage >= 17);
+  const cancelledFiles = files.filter((f) => f.file_status === "Cancelled");
 
-  // Filtered Files across Desk, Workflow Status, Stage, SLA, and Search Query
+  // Per-Desk Live Counts for Desk Tabs
+  const countOnline = useMemo(() => files.filter((f) => f.current_stage === 0 || f.current_stage === 1).length, [files]);
+  const countLoan = useMemo(() => files.filter((f) => f.current_stage === 2 || f.current_stage === 10).length, [files]);
+  const countField = useMemo(() => files.filter((f) => [3, 4, 9, 11, 13, 14].includes(Number(f.current_stage))).length, [files]);
+  const countAccounts = useMemo(() => files.filter((f) => [5, 7, 15].includes(Number(f.current_stage))).length, [files]);
+  const countInstallation = useMemo(() => files.filter((f) => [6, 12].includes(Number(f.current_stage))).length, [files]);
+  const countPortal = useMemo(() => files.filter((f) => [8, 17].includes(Number(f.current_stage))).length, [files]);
+
+  // Files scoped to the currently active Desk Tab (to ensure accurate Category & Status sub-tab counts)
+  const deskScopedFiles = useMemo(() => {
+    return files.filter((f) => {
+      const s = Number(f.current_stage);
+      if (activeDeskTab === "all") return true;
+      if (activeDeskTab === "online") return s === 0 || s === 1;
+      if (activeDeskTab === "loan") return s === 2 || s === 10;
+      if (activeDeskTab === "field") return [3, 4, 9, 11, 13, 14].includes(s);
+      if (activeDeskTab === "accounts") return [5, 7, 15].includes(s);
+      if (activeDeskTab === "installation") return s === 6 || s === 12;
+      if (activeDeskTab === "portal") return s === 8 || s === 17;
+      return true;
+    });
+  }, [files, activeDeskTab]);
+
+  const deskScopedTotal = deskScopedFiles.length;
+  const deskScopedPending = useMemo(() => deskScopedFiles.filter((f) => f.file_status === "Active" || f.stage_status === "Pending").length, [deskScopedFiles]);
+  const deskScopedCompleted = useMemo(() => deskScopedFiles.filter((f) => f.file_status === "Completed" || Number(f.current_stage) >= 17).length, [deskScopedFiles]);
+  const deskScopedHold = useMemo(() => deskScopedFiles.filter((f) => f.file_status === "On Hold" || f.stage_status === "Hold").length, [deskScopedFiles]);
+  const deskScopedCancelled = useMemo(() => deskScopedFiles.filter((f) => f.file_status === "Cancelled").length, [deskScopedFiles]);
+
+  const countDirect = useMemo(
+    () => deskScopedFiles.filter((f) => !f.is_in_modification && (!f.modification_type || f.modification_type === "None")).length,
+    [deskScopedFiles]
+  );
+  const countLoadExt = useMemo(
+    () => deskScopedFiles.filter((f) => f.is_in_modification || f.modification_type === "Load Extension").length,
+    [deskScopedFiles]
+  );
+  const countMod = useMemo(
+    () => deskScopedFiles.filter((f) => f.modification_type === "Name Transfer" || f.modification_type === "New Connection").length,
+    [deskScopedFiles]
+  );
+
+  // Filtered Files across Category, Desk, Workflow Status, Stage, SLA, and Search Query
   const filteredFiles = useMemo(() => {
     return files.filter((f) => {
       const currentStageNum = Number(f.current_stage);
+
+      // 0. Category Filter
+      if (categoryFilter === "direct") {
+        if (f.is_in_modification || (f.modification_type && f.modification_type !== "None")) return false;
+      } else if (categoryFilter === "load_extension") {
+        if (!f.is_in_modification && f.modification_type !== "Load Extension") return false;
+      } else if (categoryFilter === "modification") {
+        if (f.modification_type !== "Name Transfer" && f.modification_type !== "New Connection") return false;
+      }
 
       // 1. Desk Tab Filter
       if (activeDeskTab !== "all") {
         if (activeDeskTab === "online" && currentStageNum !== 0 && currentStageNum !== 1) return false;
         if (activeDeskTab === "loan" && currentStageNum !== 2 && currentStageNum !== 10) return false;
-        if (activeDeskTab === "field" && ![3, 4, 9, 11, 12, 13, 14].includes(currentStageNum)) return false;
+        if (activeDeskTab === "field" && ![3, 4, 9, 11, 13, 14].includes(currentStageNum)) return false;
         if (activeDeskTab === "accounts" && ![5, 7, 15].includes(currentStageNum)) return false;
-        if (activeDeskTab === "installation" && currentStageNum !== 6) return false;
+        if (activeDeskTab === "installation" && currentStageNum !== 6 && currentStageNum !== 12) return false;
         if (activeDeskTab === "portal" && currentStageNum !== 8 && currentStageNum !== 17) return false;
       }
 
@@ -262,7 +349,7 @@ export default function BackOfficeDashboard() {
 
       return true;
     });
-  }, [files, activeDeskTab, selectedStage, workflowStatusTab, selectedSla, searchQuery]);
+  }, [files, activeDeskTab, selectedStage, workflowStatusTab, selectedSla, searchQuery, categoryFilter]);
 
   // Open File Detail Modal
   const handleOpenFileDetail = async (fileId) => {
@@ -356,6 +443,29 @@ export default function BackOfficeDashboard() {
       loadData();
     } catch (err) {
       alert(err.response?.data?.message || "Failed to verify payment");
+    }
+  };
+
+  const handleUploadDocInDetail = async () => {
+    if (!modalDocFile || !detailFileId) {
+      alert("Please choose a file to upload.");
+      return;
+    }
+    try {
+      setUploadDocLoading(true);
+      const formData = new FormData();
+      formData.append("file", modalDocFile);
+      formData.append("doc_type", modalDocType);
+      await uploadProjectDocument(detailFileId, formData);
+      setModalDocFile(null);
+      // Refresh modal file details
+      const res = await getFileDetail(detailFileId);
+      setFileDetailData(res);
+      alert("Document uploaded successfully to client file!");
+    } catch (err) {
+      alert(err.response?.data?.message || "Failed to upload document");
+    } finally {
+      setUploadDocLoading(false);
     }
   };
 
@@ -590,13 +700,13 @@ export default function BackOfficeDashboard() {
                 Loan Desk — Bank Loan & Disbursement (S2, S10)
               </MenuItem>
               <MenuItem value="field" sx={{ fontSize: "0.8125rem", fontWeight: 500 }}>
-                Field Desk — Offline AEN & Commissioning (S3, S4, S9, S11-14)
+                Discom / Field Desk — Offline AEN & Commissioning (S3, S4, S9, S11, S13, S14)
               </MenuItem>
               <MenuItem value="accounts" sx={{ fontSize: "0.8125rem", fontWeight: 500 }}>
                 Accounts Desk — Dual Ledger Clearance (S5, S7, S15)
               </MenuItem>
               <MenuItem value="installation" sx={{ fontSize: "0.8125rem", fontWeight: 500 }}>
-                Installation Desk — Solar Mounting & Plant (S6)
+                Installation Desk — Solar Mounting & Plant (S6, S12)
               </MenuItem>
               <MenuItem value="portal" sx={{ fontSize: "0.8125rem", fontWeight: 500 }}>
                 Portal Entry — National Portal & Subsidy (S8, S17)
@@ -876,42 +986,96 @@ export default function BackOfficeDashboard() {
               value="online"
               icon={<OnlineIcon sx={{ fontSize: "17px !important" }} />}
               iconPosition="start"
-              label="Online Desk (S0, S1)"
+              label={`Online Desk (S0, S1) (${countOnline})`}
             />
             <Tab
               value="loan"
               icon={<PaymentIcon sx={{ fontSize: "17px !important" }} />}
               iconPosition="start"
-              label="Loan Desk (S2, S10)"
+              label={`Loan Desk (S2, S10) (${countLoan})`}
             />
             <Tab
               value="field"
               icon={<FieldIcon sx={{ fontSize: "17px !important" }} />}
               iconPosition="start"
-              label="Field Desk (S3, S4, S9, S11-14)"
+              label={`Discom / Field Desk (${countField})`}
             />
             <Tab
               value="accounts"
               icon={<VerifiedIcon sx={{ fontSize: "17px !important" }} />}
               iconPosition="start"
-              label="Accounts Desk (S5, S7, S15)"
+              label={`Accounts Desk (S5, S7, S15) (${countAccounts})`}
             />
             <Tab
               value="installation"
               icon={<InstallIcon sx={{ fontSize: "17px !important" }} />}
               iconPosition="start"
-              label="Installation Desk (S6)"
+              label={`Installation Desk (S6, S12) (${countInstallation})`}
             />
             <Tab
               value="portal"
               icon={<FolderIcon sx={{ fontSize: "17px !important" }} />}
               iconPosition="start"
-              label="Portal Entry (S8, S17)"
+              label={`Portal Entry (S8, S17) (${countPortal})`}
             />
           </Tabs>
         </Box>
 
-        {/* WORKFLOW STATUS SUB-TABS (Pending / Completed / Hold / Cancelled) */}
+        {/* CATEGORY SEPARATION TABS (Direct Solar, Load Extension, Name Transfer / Modifications) - CLEAN MATERIAL UI ICONS */}
+        <Box
+          sx={{
+            px: 2.5,
+            py: 1.2,
+            borderBottom: `1px solid ${COLORS.border}`,
+            backgroundColor: "#FFFFFF",
+            display: "flex",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 1,
+          }}
+        >
+          <Typography sx={{ fontSize: "0.74rem", fontWeight: 800, color: COLORS.primary, mr: 0.5, letterSpacing: "0.3px" }}>
+            FILE CATEGORY:
+          </Typography>
+          {[
+            { key: "all", label: `All Files (${deskScopedTotal})`, icon: <FunnelIcon sx={{ fontSize: "14px !important" }} /> },
+            { key: "direct", label: `Solar Direct Files (${countDirect})`, icon: <SunIcon sx={{ fontSize: "14px !important", color: categoryFilter === "direct" ? "#FFFFFF" : "#F59E0B" }} /> },
+            { key: "load_extension", label: `Load Extension Files (${countLoadExt})`, icon: <BoltIcon sx={{ fontSize: "14px !important", color: categoryFilter === "load_extension" ? "#FFFFFF" : "#D97706" }} /> },
+            { key: "modification", label: `Name Transfer / Modifications (${countMod})`, icon: <ModIcon sx={{ fontSize: "14px !important", color: categoryFilter === "modification" ? "#FFFFFF" : "#7C3AED" }} /> },
+          ].map((cat) => {
+            const isSel = categoryFilter === cat.key;
+            return (
+              <Chip
+                key={cat.key}
+                icon={cat.icon}
+                label={cat.label}
+                size="small"
+                onClick={() => {
+                  setCategoryFilter(cat.key);
+                  setSearchParams({ filter: cat.key });
+                  setPage(0);
+                }}
+                sx={{
+                  cursor: "pointer",
+                  fontSize: "0.76rem",
+                  fontWeight: isSel ? 800 : 600,
+                  height: 28,
+                  borderRadius: "7px",
+                  backgroundColor: isSel ? COLORS.primary : "#F8FAFC",
+                  color: isSel ? "#FFFFFF" : COLORS.textPrimary,
+                  border: `1px solid ${isSel ? COLORS.primary : COLORS.border}`,
+                  transition: "all 0.15s ease-in-out",
+                  "& .MuiChip-icon": {
+                    color: isSel ? "#FFFFFF !important" : "inherit",
+                  },
+                  "&:hover": { backgroundColor: isSel ? COLORS.primaryHover : "#F1F5F9" },
+                }}
+              />
+            );
+          })}
+        </Box>
+
+        {/* WORKFLOW STATUS SUB-TABS (Pending / Completed / Hold / Cancelled) - SCOPED TO DESK */}
         <Box
           sx={{
             px: 2.5,
@@ -927,11 +1091,11 @@ export default function BackOfficeDashboard() {
         >
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.8, flexWrap: "wrap" }}>
             {[
-              { key: "all", label: "All Tasks" },
-              { key: "pending", label: "Pending Action" },
-              { key: "completed", label: "Completed / Passed" },
-              { key: "hold", label: "On Hold (Bottlenecks)" },
-              { key: "cancelled", label: "Cancelled" },
+              { key: "all", label: `All Tasks (${deskScopedTotal})` },
+              { key: "pending", label: `Pending Action (${deskScopedPending})` },
+              { key: "completed", label: `Completed / Passed (${deskScopedCompleted})` },
+              { key: "hold", label: `On Hold (${deskScopedHold})` },
+              { key: "cancelled", label: `Cancelled (${deskScopedCancelled})` },
             ].map((subTab) => {
               const isSel = workflowStatusTab === subTab.key;
               return (
@@ -1109,9 +1273,40 @@ export default function BackOfficeDashboard() {
                       <Typography sx={{ fontWeight: 700, fontSize: "0.92rem", color: COLORS.primary }}>
                         No files found matching your search and filter criteria.
                       </Typography>
-                      <Typography sx={{ fontSize: "0.78rem", color: COLORS.textSecondary, mt: 0.3 }}>
-                        Try clearing or modifying the stage or status filters.
+                      <Typography sx={{ fontSize: "0.78rem", color: COLORS.textSecondary, mt: 0.3, mb: 1.5 }}>
+                        {activeDeskTab !== "all"
+                          ? `Currently viewing filtered desk: "${STAGES_METADATA.find((s) => s.deskKey === activeDeskTab)?.desk || activeDeskTab}" (0 files currently in this desk).`
+                          : workflowStatusTab !== "all"
+                          ? `Currently filtered by status tab: "${workflowStatusTab.toUpperCase()}".`
+                          : "Try clearing or modifying the stage or status filters."}
                       </Typography>
+                      <Stack direction="row" spacing={1} justifyContent="center" alignItems="center" flexWrap="wrap">
+                        {activeDeskTab !== "all" && (
+                          <Button
+                            size="small"
+                            variant="contained"
+                            onClick={() => {
+                              setActiveDeskTab("all");
+                              setWorkflowStatusTab("all");
+                              setCategoryFilter("all");
+                              setSearchParams({});
+                            }}
+                            sx={{ textTransform: "none", fontSize: "0.78rem", fontWeight: 700, borderRadius: "6px", bgcolor: COLORS.accent }}
+                          >
+                            View All 17 Stages ({files.length} Total Files)
+                          </Button>
+                        )}
+                        {workflowStatusTab !== "all" && activeDeskTab === "all" && (
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            onClick={() => setWorkflowStatusTab("all")}
+                            sx={{ textTransform: "none", fontSize: "0.78rem", fontWeight: 700, borderRadius: "6px" }}
+                          >
+                            Show All Tasks ({totalFiles})
+                          </Button>
+                        )}
+                      </Stack>
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -1139,9 +1334,72 @@ export default function BackOfficeDashboard() {
                         >
                           {/* File & Customer */}
                           <TableCell sx={{ py: 1.2 }}>
-                            <Typography sx={{ fontWeight: 800, fontSize: "0.82rem", color: COLORS.primary }}>
-                              {file.file_number}
-                            </Typography>
+                            <Stack direction="row" spacing={0.8} alignItems="center" sx={{ mb: 0.3 }} flexWrap="wrap">
+                              <Typography sx={{ fontWeight: 800, fontSize: "0.82rem", color: COLORS.primary }}>
+                                {file.file_number}
+                              </Typography>
+                              {file.is_in_modification || file.modification_type === "Load Extension" ? (
+                                <Chip
+                                  size="small"
+                                  icon={<BoltIcon sx={{ fontSize: "13px !important", color: "#B45309 !important" }} />}
+                                  label={file.extended_load_kw ? `Load File (+${file.extended_load_kw} kW)` : "Load File"}
+                                  sx={{
+                                    height: 20,
+                                    fontSize: "0.68rem",
+                                    fontWeight: 800,
+                                    backgroundColor: "#FEF3C7",
+                                    color: "#B45309",
+                                    border: "1px solid #FCD34D",
+                                    borderRadius: "4px",
+                                  }}
+                                />
+                              ) : file.modification_type === "Name Transfer" ? (
+                                <Chip
+                                  size="small"
+                                  icon={<ModIcon sx={{ fontSize: "13px !important", color: "#7C3AED !important" }} />}
+                                  label="Name Transfer File"
+                                  sx={{
+                                    height: 20,
+                                    fontSize: "0.68rem",
+                                    fontWeight: 800,
+                                    backgroundColor: "#EDE9FE",
+                                    color: "#7C3AED",
+                                    border: "1px solid #DDD6FE",
+                                    borderRadius: "4px",
+                                  }}
+                                />
+                              ) : file.modification_type === "New Connection" ? (
+                                <Chip
+                                  size="small"
+                                  icon={<PlugIcon sx={{ fontSize: "13px !important", color: "#0284C7 !important" }} />}
+                                  label="New Connection File"
+                                  sx={{
+                                    height: 20,
+                                    fontSize: "0.68rem",
+                                    fontWeight: 800,
+                                    backgroundColor: "#E0F2FE",
+                                    color: "#0284C7",
+                                    border: "1px solid #7DD3FC",
+                                    borderRadius: "4px",
+                                  }}
+                                />
+                              ) : (
+                                <Chip
+                                  size="small"
+                                  icon={<SunIcon sx={{ fontSize: "13px !important", color: "#15803D !important" }} />}
+                                  label={`Solar File (${file.solar_capacity || 3} kW)`}
+                                  sx={{
+                                    height: 20,
+                                    fontSize: "0.68rem",
+                                    fontWeight: 800,
+                                    backgroundColor: "#DCFCE7",
+                                    color: "#15803D",
+                                    border: "1px solid #86EFAC",
+                                    borderRadius: "4px",
+                                  }}
+                                />
+                              )}
+                            </Stack>
                             <Typography sx={{ fontSize: "0.82rem", fontWeight: 600, color: COLORS.textPrimary }}>
                               {file.customer_name}
                             </Typography>
@@ -1502,9 +1760,30 @@ export default function BackOfficeDashboard() {
               {fileDetailData?.file?.file_number || "File Details"} • Customer: {fileDetailData?.file?.customer_name}
             </Typography>
           </Box>
-          <IconButton size="small" onClick={() => setDetailModalOpen(false)}>
-            <CloseIcon fontSize="small" />
-          </IconButton>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<PdfIcon sx={{ color: "#00B5EF" }} />}
+              onClick={() => setPdfModalOpen(true)}
+              sx={{
+                height: 32,
+                px: 1.5,
+                borderRadius: "8px",
+                textTransform: "none",
+                fontWeight: 700,
+                fontSize: "0.78rem",
+                borderColor: "#00B5EF",
+                color: "#0B3A63",
+                "&:hover": { backgroundColor: "#F0F9FF", borderColor: "#0090BF" },
+              }}
+            >
+              Download Details / PDF
+            </Button>
+            <IconButton size="small" onClick={() => setDetailModalOpen(false)}>
+              <CloseIcon fontSize="small" />
+            </IconButton>
+          </Stack>
         </DialogTitle>
 
         <DialogContent dividers sx={{ p: 2.5, backgroundColor: "#F8FAFC" }}>
@@ -1560,6 +1839,348 @@ export default function BackOfficeDashboard() {
                   <Typography sx={{ fontSize: "0.92rem", fontWeight: 800, color: COLORS.primary }}>
                     {fileDetailData.file?.solar_capacity || 3} kW
                   </Typography>
+                </Box>
+              </Box>
+
+              {/* Customer & Technical Specification Card */}
+              <Box
+                sx={{
+                  p: 2,
+                  borderRadius: "10px",
+                  backgroundColor: "#FFFFFF",
+                  border: `1px solid ${COLORS.border}`,
+                }}
+              >
+                <Typography sx={{ fontWeight: 800, fontSize: "0.82rem", color: COLORS.primary, mb: 1.5 }}>
+                  Customer & Connection Overview
+                </Typography>
+                <Box
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" },
+                    gap: 1.5,
+                  }}
+                >
+                  <Box>
+                    <Typography sx={{ fontSize: "0.7rem", color: COLORS.textMuted }}>CUSTOMER NAME & PHONE</Typography>
+                    <Typography sx={{ fontSize: "0.85rem", fontWeight: 700 }}>
+                      {fileDetailData.file?.customer_name || "—"}
+                    </Typography>
+                    <Typography sx={{ fontSize: "0.75rem", color: COLORS.textSecondary }}>
+                      {fileDetailData.file?.phone_number || "—"}
+                    </Typography>
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "0.7rem", color: COLORS.textMuted }}>REFERENCE / LEAD SOURCE</Typography>
+                    <Typography sx={{ fontSize: "0.85rem", fontWeight: 600 }}>
+                      {fileDetailData.file?.reference_name || "Direct Lead"}
+                    </Typography>
+                    <Typography sx={{ fontSize: "0.75rem", color: COLORS.textSecondary }}>
+                      {fileDetailData.file?.reference_phone || "—"}
+                    </Typography>
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "0.7rem", color: COLORS.textMuted }}>AEN OFFICE & K-NO</Typography>
+                    <Typography sx={{ fontSize: "0.85rem", fontWeight: 700, color: COLORS.primary }}>
+                      {fileDetailData.file?.aen_office || "—"}
+                    </Typography>
+                    <Typography sx={{ fontSize: "0.75rem", color: COLORS.textSecondary }}>
+                      K-No: {fileDetailData.file?.k_number || "—"}
+                    </Typography>
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "0.7rem", color: COLORS.textMuted }}>CONNECTION & LOAD</Typography>
+                    <Typography sx={{ fontSize: "0.85rem", fontWeight: 600 }}>
+                      {fileDetailData.file?.connection_category || "DS"} • {fileDetailData.file?.property_type || "House"}
+                    </Typography>
+                    <Typography sx={{ fontSize: "0.75rem", color: COLORS.textSecondary }}>
+                      Sanctioned: {fileDetailData.file?.current_sanctioned_load || 1} kW
+                    </Typography>
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "0.7rem", color: COLORS.textMuted }}>MODIFICATION / LOAD EXTENSION</Typography>
+                    <Typography sx={{ fontSize: "0.85rem", fontWeight: 600, color: fileDetailData.file?.is_in_modification ? "#D97706" : "inherit" }}>
+                      {fileDetailData.file?.is_in_modification ? `${fileDetailData.file?.modification_type || "Load Extension"}` : "None"}
+                    </Typography>
+                    {fileDetailData.file?.extended_load_kw && (
+                      <Typography sx={{ fontSize: "0.75rem", color: "#D97706", fontWeight: 700 }}>
+                        Target: {fileDetailData.file?.extended_load_kw} kW {fileDetailData.file?.modification_remarks ? `(${fileDetailData.file?.modification_remarks})` : ""}
+                      </Typography>
+                    )}
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "0.7rem", color: COLORS.textMuted }}>FINANCIAL & LOAN</Typography>
+                    <Typography sx={{ fontSize: "0.85rem", fontWeight: 700, color: fileDetailData.file?.is_loan ? COLORS.accent : COLORS.success }}>
+                      {fileDetailData.file?.is_loan ? `Bank Loan (${fileDetailData.file?.loan_bank_name || "Bank"})` : "Self Funded"}
+                    </Typography>
+                    {fileDetailData.file?.is_loan && fileDetailData.file?.loan_amount && (
+                      <Typography sx={{ fontSize: "0.75rem", color: COLORS.accent, fontWeight: 700 }}>
+                        Loan: ₹ {Number(fileDetailData.file?.loan_amount).toLocaleString("en-IN")}
+                      </Typography>
+                    )}
+                  </Box>
+                </Box>
+              </Box>
+
+              {/* Complete Solar Technical & Installation Specifications Card */}
+              <Box
+                sx={{
+                  p: 2,
+                  borderRadius: "10px",
+                  backgroundColor: "#FFFFFF",
+                  border: `1px solid ${COLORS.border}`,
+                }}
+              >
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
+                  <TechIcon sx={{ color: COLORS.accent, fontSize: 20 }} />
+                  <Typography sx={{ fontWeight: 800, fontSize: "0.82rem", color: COLORS.primary }}>
+                    Complete Solar Technical & Installation Specifications
+                  </Typography>
+                </Stack>
+                <Box
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" },
+                    gap: 1.5,
+                  }}
+                >
+                  <Box>
+                    <Typography sx={{ fontSize: "0.7rem", color: COLORS.textMuted, fontWeight: 700 }}>SOLAR CAPACITY</Typography>
+                    <Typography sx={{ fontSize: "0.88rem", fontWeight: 800, color: COLORS.primary }}>
+                      {(Number(fileDetailData.file?.kw_with_subsidy || 0) + Number(fileDetailData.file?.kw_without_subsidy || 0)) || (Number(fileDetailData.file?.solar_capacity || 0))} kW Total
+                    </Typography>
+                    <Typography sx={{ fontSize: "0.74rem", color: COLORS.textSecondary }}>
+                      Subsidy: {fileDetailData.file?.kw_with_subsidy || 0} kW • Non-Subsidy: {fileDetailData.file?.kw_without_subsidy || 0} kW
+                    </Typography>
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "0.7rem", color: COLORS.textMuted, fontWeight: 700 }}>PANEL BRAND & WATTAGE</Typography>
+                    <Typography sx={{ fontSize: "0.88rem", fontWeight: 800, color: "#0F172A" }}>
+                      {fileDetailData.file?.panel_company || "Standard Brand"}
+                    </Typography>
+                    <Typography sx={{ fontSize: "0.74rem", color: COLORS.textSecondary, fontWeight: 600 }}>
+                      Wattage: {fileDetailData.file?.panel_wattage || "540W"}
+                    </Typography>
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "0.7rem", color: COLORS.textMuted, fontWeight: 700 }}>INVERTER CAPACITY & BRAND</Typography>
+                    <Typography sx={{ fontSize: "0.88rem", fontWeight: 800, color: "#0F172A" }}>
+                      {fileDetailData.file?.inverter_company || "Standard Brand"}
+                    </Typography>
+                    <Typography sx={{ fontSize: "0.74rem", color: COLORS.textSecondary, fontWeight: 600 }}>
+                      {fileDetailData.file?.inverter_capacity_kw || fileDetailData.file?.inverter_kw || "3"} kW • {fileDetailData.file?.inverter_phase || fileDetailData.file?.phase_type || "1 Phase"}
+                    </Typography>
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "0.7rem", color: COLORS.textMuted, fontWeight: 700 }}>STRUCTURE HEIGHT (FRONT / BACK)</Typography>
+                    <Typography sx={{ fontSize: "0.85rem", fontWeight: 700, color: "#0F172A" }}>
+                      Front: {fileDetailData.file?.structure_height_front || 0} ft • Back: {fileDetailData.file?.structure_height_back || 0} ft
+                    </Typography>
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "0.7rem", color: COLORS.textMuted, fontWeight: 700 }}>GRID CONNECTION PHASE</Typography>
+                    <Typography sx={{ fontSize: "0.85rem", fontWeight: 700, color: "#0F172A" }}>
+                      {fileDetailData.file?.phase_type || "1 Phase"}
+                    </Typography>
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "0.7rem", color: COLORS.textMuted, fontWeight: 700 }}>ASSIGNED INSTALLATION TEAM</Typography>
+                    <Typography sx={{ fontSize: "0.85rem", fontWeight: 700, color: COLORS.primary }}>
+                      {fileDetailData.file?.installation_team || "Team Narendra / Standard"}
+                    </Typography>
+                  </Box>
+                  {fileDetailData.file?.other_site_notes && (
+                    <Box sx={{ gridColumn: "1 / -1" }}>
+                      <Typography sx={{ fontSize: "0.7rem", color: COLORS.textMuted, fontWeight: 700 }}>OTHER SITE NOTES & REMARKS</Typography>
+                      <Typography sx={{ fontSize: "0.8rem", color: "#334155", fontStyle: "italic" }}>
+                        {fileDetailData.file?.other_site_notes}
+                      </Typography>
+                    </Box>
+                  )}
+                </Box>
+              </Box>
+
+              {/* Uploaded Project Documents Section (Client Files & KYC) */}
+              <Box
+                sx={{
+                  p: 2,
+                  borderRadius: "10px",
+                  backgroundColor: "#FFFFFF",
+                  border: `1px solid ${COLORS.border}`,
+                }}
+              >
+                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <FolderIcon sx={{ color: COLORS.accent, fontSize: 20 }} />
+                    <Typography sx={{ fontWeight: 800, fontSize: "0.85rem", color: COLORS.primary }}>
+                      Uploaded Project Documents ({fileDetailData.documents?.length || 0})
+                    </Typography>
+                  </Stack>
+                </Stack>
+
+                {fileDetailData.documents && fileDetailData.documents.length > 0 ? (
+                  <TableContainer component={Paper} elevation={0} sx={{ border: `1px solid ${COLORS.border}`, borderRadius: "8px", mb: 2 }}>
+                    <Table size="small">
+                      <TableHead sx={{ backgroundColor: "#F8FAFC" }}>
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 700, fontSize: "0.72rem" }}>DOCUMENT TYPE</TableCell>
+                          <TableCell sx={{ fontWeight: 700, fontSize: "0.72rem" }}>ORIGINAL FILE</TableCell>
+                          <TableCell sx={{ fontWeight: 700, fontSize: "0.72rem" }}>UPLOADED ON</TableCell>
+                          <TableCell sx={{ fontWeight: 700, fontSize: "0.72rem", textAlign: "right" }}>ACTIONS</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {fileDetailData.documents.map((doc) => {
+                          const fileUrl = doc.file_url?.startsWith("http") ? doc.file_url : `/${doc.file_url?.replace(/^\//, "")}`;
+                          return (
+                            <TableRow key={doc.id} hover>
+                              <TableCell sx={{ py: 1 }}>
+                                <Chip
+                                  size="small"
+                                  label={doc.doc_type}
+                                  sx={{
+                                    height: 22,
+                                    fontSize: "0.72rem",
+                                    fontWeight: 700,
+                                    backgroundColor: COLORS.primarySoft,
+                                    color: COLORS.primary,
+                                  }}
+                                />
+                              </TableCell>
+                              <TableCell sx={{ fontSize: "0.78rem", fontWeight: 600 }}>
+                                <Stack direction="row" spacing={0.8} alignItems="center">
+                                  <DocIcon sx={{ fontSize: 16, color: COLORS.textSecondary }} />
+                                  <Typography sx={{ fontSize: "0.78rem", fontWeight: 600 }}>
+                                    {doc.original_filename || `${doc.doc_type}.pdf`}
+                                  </Typography>
+                                </Stack>
+                              </TableCell>
+                              <TableCell sx={{ fontSize: "0.74rem", color: COLORS.textSecondary }}>
+                                {new Date(doc.created_at).toLocaleDateString("en-IN", {
+                                  day: "numeric",
+                                  month: "short",
+                                  year: "numeric",
+                                })}
+                              </TableCell>
+                              <TableCell sx={{ textAlign: "right" }}>
+                                <Stack direction="row" spacing={0.8} justifyContent="flex-end">
+                                  <Button
+                                    size="small"
+                                    variant="outlined"
+                                    startIcon={<ViewIcon sx={{ fontSize: 14 }} />}
+                                    href={fileUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    sx={{
+                                      height: 26,
+                                      fontSize: "0.7rem",
+                                      fontWeight: 700,
+                                      textTransform: "none",
+                                      borderColor: COLORS.borderStrong,
+                                    }}
+                                  >
+                                    View
+                                  </Button>
+                                  <Button
+                                    size="small"
+                                    variant="contained"
+                                    startIcon={<DownloadIcon sx={{ fontSize: 14 }} />}
+                                    href={fileUrl}
+                                    download={doc.original_filename || `${doc.doc_type}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    sx={{
+                                      height: 26,
+                                      fontSize: "0.7rem",
+                                      fontWeight: 700,
+                                      textTransform: "none",
+                                      backgroundColor: COLORS.primary,
+                                      "&:hover": { backgroundColor: COLORS.primaryHover },
+                                    }}
+                                  >
+                                    Download
+                                  </Button>
+                                </Stack>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                ) : (
+                  <Alert severity="info" sx={{ mb: 2, borderRadius: 2, fontSize: "0.78rem" }}>
+                    No project documents uploaded for this client yet. Use the form below to attach files.
+                  </Alert>
+                )}
+
+                {/* Inline Upload Bar */}
+                <Box
+                  sx={{
+                    p: 1.5,
+                    bgcolor: "#F8FAFC",
+                    border: `1px dashed ${COLORS.borderStrong}`,
+                    borderRadius: "8px",
+                  }}
+                >
+                  <Typography sx={{ fontSize: "0.75rem", fontWeight: 700, color: COLORS.textPrimary, mb: 1 }}>
+                    + Upload Additional Document to this Client File:
+                  </Typography>
+                  <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems="center">
+                    <Select
+                      size="small"
+                      value={modalDocType}
+                      onChange={(e) => setModalDocType(e.target.value)}
+                      sx={{ minWidth: 200, height: 32, fontSize: "0.78rem", bgcolor: "#FFFFFF" }}
+                    >
+                      <MenuItem value="Aadhaar Card">Aadhaar Card</MenuItem>
+                      <MenuItem value="Electricity Bill">Electricity Bill</MenuItem>
+                      <MenuItem value="Cancelled Cheque">Cancelled Cheque</MenuItem>
+                      <MenuItem value="PAN Card">PAN Card</MenuItem>
+                      <MenuItem value="Property Document">Property Document</MenuItem>
+                      <MenuItem value="Meter Application Photo">Meter Application Photo</MenuItem>
+                      <MenuItem value="Site Photo">Site Photo</MenuItem>
+                      <MenuItem value="Work Completion Certificate">Work Completion Certificate</MenuItem>
+                      <MenuItem value="Other">Other Document</MenuItem>
+                    </Select>
+                    <Button
+                      variant="outlined"
+                      component="label"
+                      size="small"
+                      sx={{
+                        height: 32,
+                        textTransform: "none",
+                        fontSize: "0.75rem",
+                        bgcolor: "#FFFFFF",
+                        borderColor: COLORS.borderStrong,
+                      }}
+                    >
+                      {modalDocFile ? modalDocFile.name : "Select File (PDF / Image)"}
+                      <input
+                        type="file"
+                        hidden
+                        accept=".pdf,image/*"
+                        onChange={(e) => setModalDocFile(e.target.files[0] || null)}
+                      />
+                    </Button>
+                    <Button
+                      variant="contained"
+                      size="small"
+                      disabled={!modalDocFile || uploadDocLoading}
+                      onClick={handleUploadDocInDetail}
+                      startIcon={uploadDocLoading ? <CircularProgress size={14} color="inherit" /> : <UploadIcon sx={{ fontSize: 16 }} />}
+                      sx={{
+                        height: 32,
+                        textTransform: "none",
+                        fontWeight: 700,
+                        fontSize: "0.78rem",
+                        bgcolor: COLORS.accent,
+                        "&:hover": { bgcolor: COLORS.primary },
+                      }}
+                    >
+                      {uploadDocLoading ? "Uploading..." : "Upload"}
+                    </Button>
+                  </Stack>
                 </Box>
               </Box>
 
@@ -1744,6 +2365,14 @@ export default function BackOfficeDashboard() {
           </Button>
         </DialogActions>
       </Dialog>
+
+      {/* One-Click Lead Summary PDF Export Modal */}
+      <FileSummaryPrintModal
+        open={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        fileData={fileDetailData?.file}
+        payments={fileDetailData?.payments || []}
+      />
     </Box>
   );
 }

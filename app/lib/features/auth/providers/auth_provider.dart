@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/auth_service.dart';
 import '../../../core/utils/storage_service.dart';
+import '../../../core/services/firebase_messaging_service.dart';
 
 class AuthState {
   final bool isLoading;
@@ -77,6 +78,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final user = results[1] as Map<String, dynamic>?;
 
       if (token != null && token.isNotEmpty && user != null) {
+        FirebaseMessagingService.syncToken();
         state = state.copyWith(
           isLoading: false,
           isAuthenticated: true,
@@ -134,6 +136,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     await _authService.logout();
     state = AuthState();
   }
+  void expireSession() { state = AuthState(); }
 }
 
 final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {

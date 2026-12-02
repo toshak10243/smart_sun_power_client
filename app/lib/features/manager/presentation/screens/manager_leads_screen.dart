@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../shared_widgets/lead_stage_dialog.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/api_endpoints.dart';
@@ -30,6 +31,8 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
   String _priorityFilter = 'ALL';
   String _sourceFilter = 'ALL';
   String _assignedFilter = 'ALL';
+  int _leadPage = 1;
+  static const int _leadsPerPage = 10;
 
   // Form State
   dynamic _editingLeadId;
@@ -88,6 +91,9 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
     'Contacted',
     'Follow-up Pending',
     'Site Visit Scheduled',
+    'Site Visit Completed',
+    'No Response',
+    'In Progress',
     'Quotation Sent',
     'Negotiation',
     'Won',
@@ -192,13 +198,74 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
     }).toList();
   }
 
+  List<dynamic> get _visibleLeads {
+    final start = (_leadPage - 1) * _leadsPerPage;
+    return _processedLeads.skip(start).take(_leadsPerPage).toList();
+  }
+
+  int get _leadTotalPages =>
+      (_processedLeads.length / _leadsPerPage).ceil().clamp(1, 999999);
+
+  Widget _leadPagination() {
+    if (_processedLeads.length <= _leadsPerPage) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 6,
+        runSpacing: 6,
+        children: _paginationItems().map((page) {
+          if (page == null) return const SizedBox(width: 18, height: 38, child: Center(child: Text('…')));
+          return SizedBox(
+                  width: 38,
+                  height: 38,
+                  child: OutlinedButton(
+                    onPressed: page == _leadPage
+                        ? null
+                        : () => setState(() => _leadPage = page),
+                    style: OutlinedButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      backgroundColor: page == _leadPage
+                          ? AppColors.primary
+                          : AppColors.card,
+                      foregroundColor: page == _leadPage
+                          ? Colors.white
+                          : AppColors.primary,
+                    ),
+                    child: Text('$page'),
+                  ),
+                );
+        }).toList(),
+      ),
+    );
+  }
+
+  List<int?> _paginationItems() {
+    final total = _leadTotalPages;
+    if (total <= 7) return List.generate(total, (index) => index + 1);
+    if (_leadPage <= 4) return [1, 2, 3, 4, 5, null, total];
+    if (_leadPage >= total - 3) return [1, null, total - 4, total - 3, total - 2, total - 1, total];
+    return [1, null, _leadPage - 1, _leadPage, _leadPage + 1, null, total];
+  }
+
+
   String _formatDate(String? value) {
     if (value == null || value.isEmpty || value == 'null') return '—';
     try {
       final d = DateTime.parse(value).toLocal();
       const months = [
-        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec'
       ];
       return '${d.day.toString().padLeft(2, '0')} ${months[d.month - 1]} ${d.year}';
     } catch (_) {
@@ -234,19 +301,23 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
     } catch (_) {}
   }
 
-  Future<void> _checkDuplicateMobile(String val, [void Function(void Function())? setSheetState]) async {
+  Future<void> _checkDuplicateMobile(String val,
+      [void Function(void Function())? setSheetState]) async {
     final clean = val.replaceAll(RegExp(r'\D'), '');
-    final last10 = clean.length > 10 ? clean.substring(clean.length - 10) : clean;
+    final last10 =
+        clean.length > 10 ? clean.substring(clean.length - 10) : clean;
     if (last10.length < 10) {
       void update() {
         _duplicateWarning = false;
         _duplicateLeadData = null;
       }
+
       setSheetState != null ? setSheetState(update) : setState(update);
       return;
     }
 
-    final res = await _service.checkDuplicateLead(last10, excludeId: _editingLeadId);
+    final res =
+        await _service.checkDuplicateLead(last10, excludeId: _editingLeadId);
     if (!mounted) return;
 
     void applyRes() {
@@ -262,7 +333,7 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
     setSheetState != null ? setSheetState(applyRes) : setState(applyRes);
   }
 
-    bool _validateBeforeSave() {
+  bool _validateBeforeSave() {
     _formErrors.clear();
 
     if (_customerNameCtrl.text.trim().isEmpty) {
@@ -298,7 +369,8 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
       }
       final chars = _remarkCtrl.text.replaceAll(RegExp(r'\s+'), '').length;
       if (chars < 10) {
-        _formErrors['remark'] = 'Detailed reason must contain at least 10 alphabets!';
+        _formErrors['remark'] =
+            'Detailed reason must contain at least 10 alphabets!';
       }
     }
 
@@ -306,6 +378,7 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
   }
 
   void _openFormDialog({Map<String, dynamic>? lead}) {
+    final stageFields = <String, dynamic>{};
     _formErrors.clear();
     if (lead != null) {
       _editingLeadId = lead['id'];
@@ -696,8 +769,44 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
                                           ? _selectedStatus
                                           : _statusOptions[0],
                                   items: _statusOptions,
-                                  onChanged: (val) => setSheetState(
-                                      () => _selectedStatus = val!),
+                                  onChanged: (val) async {
+                                    if (lead != null &&
+                                        val != null &&
+                                        val != 'Won') {
+                                      final fields =
+                                          await LeadStageDialog.collect(context,
+                                              int.parse('${lead['id']}'), val);
+                                      if (fields != null && ctx.mounted)
+                                        setSheetState(() {
+                                          stageFields.clear();
+                                          stageFields.addAll(fields);
+                                          _selectedStatus = val;
+                                          _remarkCtrl.text =
+                                              '${fields['remark'] ?? ''}';
+                                          if (fields['next_follow_up_date'] !=
+                                              null)
+                                            _selectedNextFollowupDate =
+                                                DateTime.tryParse(
+                                                    '${fields['next_follow_up_date']}');
+                                          if (fields['site_visit_date'] != null)
+                                            _selectedSiteVisitDate =
+                                                DateTime.tryParse(
+                                                    '${fields['site_visit_date']}');
+                                          if (fields['quotation_amount'] !=
+                                              null)
+                                            _quotationCtrl.text =
+                                                '${fields['quotation_amount']}';
+                                          if (fields['required_kw'] != null)
+                                            _requiredKwCtrl.text =
+                                                '${fields['required_kw']}';
+                                          if (fields['reason_category'] != null)
+                                            _reasonCategory =
+                                                '${fields['reason_category']}';
+                                        });
+                                      return;
+                                    }
+                                    setSheetState(() => _selectedStatus = val!);
+                                  },
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -803,11 +912,13 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
                                 Expanded(
                                   child: _buildDropdownField<String>(
                                     label: 'PAYMENT STATUS *',
-                                    value: _paymentStatusOptions.contains(_paymentStatus)
+                                    value: _paymentStatusOptions
+                                            .contains(_paymentStatus)
                                         ? _paymentStatus
                                         : _paymentStatusOptions[0],
                                     items: _paymentStatusOptions,
-                                    onChanged: (val) => setSheetState(() => _paymentStatus = val),
+                                    onChanged: (val) => setSheetState(
+                                        () => _paymentStatus = val),
                                   ),
                                 ),
                               ],
@@ -818,11 +929,13 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
                             const SizedBox(height: 8),
                             _buildDropdownField<String>(
                               label: 'REASON CATEGORY *',
-                              value: _reasonCategoryOptions.contains(_reasonCategory)
+                              value: _reasonCategoryOptions
+                                      .contains(_reasonCategory)
                                   ? _reasonCategory
                                   : _reasonCategoryOptions[0],
                               items: _reasonCategoryOptions,
-                              onChanged: (val) => setSheetState(() => _reasonCategory = val),
+                              onChanged: (val) =>
+                                  setSheetState(() => _reasonCategory = val),
                             ),
                           ],
 
@@ -833,16 +946,20 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
                             _selectedStatus == 'Not Interested'
                                 ? 'DETAILED REASON (MIN 10 ALPHABETS) *'
                                 : 'INITIAL REMARK / NOTES',
-                            maxLines: _selectedStatus == 'Not Interested' ? 4 : 2,
+                            maxLines:
+                                _selectedStatus == 'Not Interested' ? 4 : 2,
                             onChanged: (_) {
-                              if (_selectedStatus == 'Not Interested') setSheetState(() {});
+                              if (_selectedStatus == 'Not Interested')
+                                setSheetState(() {});
                             },
                           ),
                           if (_selectedStatus == 'Not Interested') ...[
                             const SizedBox(height: 4),
                             Builder(
                               builder: (_) {
-                                final chars = _remarkCtrl.text.replaceAll(RegExp(r'\s+'), '').length;
+                                final chars = _remarkCtrl.text
+                                    .replaceAll(RegExp(r'\s+'), '')
+                                    .length;
                                 final isMet = chars >= 10;
                                 return Text(
                                   isMet
@@ -883,16 +1000,19 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
                         if (_formErrors.isNotEmpty) ...[
                           Container(
                             width: double.infinity,
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 8),
                             margin: const EdgeInsets.only(bottom: 8),
                             decoration: BoxDecoration(
                               color: const Color(0xFFFEF2F2),
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: const Color(0xFFFECACA)),
+                              border:
+                                  Border.all(color: const Color(0xFFFECACA)),
                             ),
                             child: Row(
                               children: [
-                                const Icon(Icons.error_outline_rounded, size: 16, color: Color(0xFFDC2626)),
+                                const Icon(Icons.error_outline_rounded,
+                                    size: 16, color: Color(0xFFDC2626)),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
@@ -912,103 +1032,132 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
                           width: double.infinity,
                           height: 46,
                           child: ElevatedButton(
-                        onPressed: _isSavingLead
-                            ? null
-                            : () async {
-                                final isValid = _validateBeforeSave();
-                                if (_duplicateWarning && _duplicateLeadData != null) {
-                                  _formErrors['mobile_number'] = 'Duplicate: registered with ${_duplicateLeadData!['lead_code']}';
-                                }
-                                if (!isValid || _formErrors.isNotEmpty) {
-                                  setSheetState(() {});
-                                  return;
-                                }
+                            onPressed: _isSavingLead
+                                ? null
+                                : () async {
+                                    final isValid = _validateBeforeSave();
+                                    if (_duplicateWarning &&
+                                        _duplicateLeadData != null) {
+                                      _formErrors['mobile_number'] =
+                                          'Duplicate: registered with ${_duplicateLeadData!['lead_code']}';
+                                    }
+                                    if (!isValid || _formErrors.isNotEmpty) {
+                                      setSheetState(() {});
+                                      return;
+                                    }
 
-                                if (_selectedStatus == 'Won' && lead != null) {
-                                  Navigator.pop(ctx);
-                                  WonStageDialog.show(context, lead, () {
-                                    _fetchData();
-                                    _showNotification('Lead marked as Won and Project File created!', isError: false);
-                                  });
-                                  return;
-                                }
+                                    if (_selectedStatus == 'Won' &&
+                                        lead != null) {
+                                      Navigator.pop(ctx);
+                                      WonStageDialog.show(context, lead, () {
+                                        _fetchData();
+                                        _showNotification(
+                                            'Lead marked as Won and Project File created!',
+                                            isError: false);
+                                      });
+                                      return;
+                                    }
 
-                                setSheetState(() => _isSavingLead = true);
+                                    setSheetState(() => _isSavingLead = true);
 
-                                final payload = {
-                                  'customer_name':
-                                      _customerNameCtrl.text.trim(),
-                                  'mobile_number': _mobileCtrl.text.trim(),
-                                  'alternate_number':
-                                      _altMobileCtrl.text.trim(),
-                                  'email': _emailCtrl.text.trim(),
-                                  'address': _addressCtrl.text.trim(),
-                                  'city': _selectedCity,
-                                  'state': _selectedState,
-                                  'pincode': _pincodeCtrl.text.trim(),
-                                  'solar_requirement': _selectedSolarReq,
-                                  'interest_status': _selectedInterest,
-                                  'required_kw': _requiredKwCtrl.text.trim(),
-                                  'remark': _remarkCtrl.text.trim(),
-                                  'lead_source': _selectedSource,
-                                  'priority': _selectedPriority,
-                                  'status': _selectedStatus,
-                                  'assigned_to': _selectedAssignTo,
-                                  'deal_amount': _dealAmtCtrl.text.trim().isNotEmpty
-                                      ? double.tryParse(_dealAmtCtrl.text.trim())
-                                      : null,
-                                  'payment_status': _paymentStatus,
-                                  'reason_category': _reasonCategory,
-                                  'next_follow_up_date':
-                                      _selectedNextFollowupDate
+                                    final payload = {
+                                      ...stageFields,
+                                      'customer_name':
+                                          _customerNameCtrl.text.trim(),
+                                      'mobile_number': _mobileCtrl.text.trim(),
+                                      'alternate_number':
+                                          _altMobileCtrl.text.trim(),
+                                      'email': _emailCtrl.text.trim(),
+                                      'address': _addressCtrl.text.trim(),
+                                      'city': _selectedCity,
+                                      'state': _selectedState,
+                                      'pincode': _pincodeCtrl.text.trim(),
+                                      'solar_requirement': _selectedSolarReq,
+                                      'interest_status': _selectedInterest,
+                                      'required_kw':
+                                          _requiredKwCtrl.text.trim(),
+                                      'remark': _remarkCtrl.text.trim(),
+                                      'lead_source': _selectedSource,
+                                      'priority': _selectedPriority,
+                                      'status': _selectedStatus,
+                                      'assigned_to': _selectedAssignTo,
+                                      'deal_amount':
+                                          _dealAmtCtrl.text.trim().isNotEmpty
+                                              ? double.tryParse(
+                                                  _dealAmtCtrl.text.trim())
+                                              : null,
+                                      'payment_status': _paymentStatus,
+                                      'reason_category': _reasonCategory,
+                                      'next_follow_up_date':
+                                          _selectedNextFollowupDate
+                                              ?.toIso8601String()
+                                              .split('T')[0],
+                                      'site_visit_date': _selectedSiteVisitDate
                                           ?.toIso8601String()
                                           .split('T')[0],
-                                  'site_visit_date': _selectedSiteVisitDate
-                                      ?.toIso8601String()
-                                      .split('T')[0],
-                                  'quotation_amount':
-                                      _quotationCtrl.text.trim(),
-                                };
+                                      'quotation_amount':
+                                          _quotationCtrl.text.trim(),
+                                    };
 
-                                Map<String, dynamic> res;
-                                if (_editingLeadId != null) {
-                                  res = await _service.updateLead(
-                                      _editingLeadId, payload);
-                                } else {
-                                  res = await _service.createLead(payload);
-                                }
+                                    Map<String, dynamic> res;
+                                    if (_editingLeadId != null) {
+                                      final targetStatus = payload['status'];
+                                      if (stageFields.isEmpty) {
+                                        res = await _service.updateLead(
+                                            _editingLeadId, payload);
+                                      } else {
+                                        res = await LeadStageRules.saveEdit(
+                                            int.parse('$_editingLeadId'),
+                                            payload, {
+                                          ...stageFields,
+                                          'status': targetStatus,
+                                          'remark': payload['remark'],
+                                          'next_follow_up_date':
+                                              payload['next_follow_up_date'],
+                                          'required_kw': payload['required_kw'],
+                                          'quotation_amount':
+                                              payload['quotation_amount'],
+                                          'site_visit_date':
+                                              payload['site_visit_date']
+                                        });
+                                      }
+                                    } else {
+                                      res = await _service.createLead(payload);
+                                    }
 
-                                setSheetState(() => _isSavingLead = false);
+                                    setSheetState(() => _isSavingLead = false);
 
-                                if (mounted) {
-                                  Navigator.pop(ctx);
-                                  _showNotification(
-                                      res['message']?.toString() ??
-                                          'Action completed!',
-                                      isError: res['success'] != true);
-                                  _fetchData();
-                                }
-                              },
-                        style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10)),
-                            elevation: 0),
-                        child: _isSavingLead
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                    color: Colors.white, strokeWidth: 2))
-                            : Text(
-                                _editingLeadId == null
-                                    ? 'Create Lead'
-                                    : 'Update Lead',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w800, fontSize: 14)),
-                      ),
-                    ),
+                                    if (mounted) {
+                                      if (res['success'] == true)
+                                        Navigator.pop(ctx);
+                                      _showNotification(
+                                          res['message']?.toString() ??
+                                              'Action completed!',
+                                          isError: res['success'] != true);
+                                      _fetchData();
+                                    }
+                                  },
+                            style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.primary,
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10)),
+                                elevation: 0),
+                            child: _isSavingLead
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                        color: Colors.white, strokeWidth: 2))
+                                : Text(
+                                    _editingLeadId == null
+                                        ? 'Create Lead'
+                                        : 'Update Lead',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 14)),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -1210,7 +1359,7 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final list = _processedLeads;
+    final list = _visibleLeads;
 
     final total = _leads.length;
     final newLeads =
@@ -1349,8 +1498,11 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
                                     ? IconButton(
                                         icon: const Icon(Icons.clear_rounded,
                                             size: 18),
-                                        onPressed: () => setState(
-                                            () => _searchController.clear()))
+                                        onPressed: () => setState(() {
+                                          _searchController.clear();
+                                          _leadPage = 1;
+                                        }),
+                                      )
                                     : null,
                                 filled: true,
                                 fillColor: AppColors.bg,
@@ -1387,7 +1539,10 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
                                                       TextOverflow.ellipsis))),
                                     ],
                                     onChanged: (val) =>
-                                        setState(() => _statusFilter = val!),
+                                        setState(() {
+                                          _statusFilter = val!;
+                                          _leadPage = 1;
+                                        }),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
@@ -1413,7 +1568,8 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
                                           child: Text('⚠️ Unassigned Leads',
                                               style: TextStyle(
                                                   color: AppColors.warning,
-                                                  fontWeight: FontWeight.w800))),
+                                                  fontWeight:
+                                                      FontWeight.w800))),
                                       ..._teamMembers
                                           .map<DropdownMenuItem<String>>((m) {
                                         return DropdownMenuItem<String>(
@@ -1426,7 +1582,10 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
                                       }).toList(),
                                     ],
                                     onChanged: (val) =>
-                                        setState(() => _assignedFilter = val!),
+                                        setState(() {
+                                          _assignedFilter = val!;
+                                          _leadPage = 1;
+                                        }),
                                   ),
                                 ),
                               ],
@@ -1619,11 +1778,14 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
                                     ),
                                   ],
                                   if (lead['created_at'] != null &&
-                                      lead['created_at'].toString().isNotEmpty) ...[
+                                      lead['created_at']
+                                          .toString()
+                                          .isNotEmpty) ...[
                                     const SizedBox(height: 4),
                                     Row(
                                       children: [
-                                        const Icon(Icons.calendar_today_outlined,
+                                        const Icon(
+                                            Icons.calendar_today_outlined,
                                             size: 12.5,
                                             color: AppColors.textMuted),
                                         const SizedBox(width: 4),
@@ -1717,6 +1879,7 @@ class _ManagerLeadsScreenState extends State<ManagerLeadsScreen> {
                             );
                           },
                         ),
+                    _leadPagination(),
                     ],
                   ),
                 ),

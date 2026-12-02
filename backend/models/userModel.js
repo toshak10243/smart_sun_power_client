@@ -272,6 +272,21 @@ const updateUserStatus = async (id, status) => {
 // ===============================
 // Soft Delete User
 // ===============================
+const hardDeleteUser = async (id) => {
+    try { await db.query(`UPDATE users SET manager_id = NULL WHERE manager_id = ?`, [id]); } catch(e) {}
+    try { await db.query(`UPDATE leads SET assigned_to = NULL WHERE assigned_to = ?`, [id]); } catch(e) {}
+    try { await db.query(`UPDATE leads SET assigned_by = NULL WHERE assigned_by = ?`, [id]); } catch(e) {}
+    try { await db.query(`UPDATE leads SET created_by = NULL WHERE created_by = ?`, [id]); } catch(e) {}
+    try { await db.query(`UPDATE project_files SET created_by = NULL WHERE created_by = ?`, [id]); } catch(e) {}
+    try { await db.query(`UPDATE project_files SET rate_approved_by = NULL WHERE rate_approved_by = ?`, [id]); } catch(e) {}
+    try { await db.query(`UPDATE file_stage_logs SET performed_by = NULL WHERE performed_by = ?`, [id]); } catch(e) {}
+    try { await db.query(`UPDATE project_payments SET created_by = NULL WHERE created_by = ?`, [id]); } catch(e) {}
+    try { await db.query(`UPDATE project_documents SET uploaded_by = NULL WHERE uploaded_by = ?`, [id]); } catch(e) {}
+
+    const [result] = await db.query(`DELETE FROM users WHERE id = ?`, [id]);
+    return result;
+};
+
 const softDeleteUser = async (id) => {
 
     const [result] = await db.query(
@@ -450,6 +465,7 @@ module.exports = {
     updateUser,
     updateUserStatus,
     softDeleteUser,
+    hardDeleteUser,
     getTeamMembersByManager,
     isUserInManagerTeam,
     getManagerAssignmentsSummary,

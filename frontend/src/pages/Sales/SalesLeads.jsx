@@ -93,13 +93,13 @@ import {
 } from "../../services/leadService";
 
 import NotInterestedModal from "../../components/NotInterestedModal";
+import WonProjectFileAction from "../../components/BackOffice/WonProjectFileAction";
 import WonStageModal from "../../components/WonStageModal";
 import SiteVisitModal from "../../components/SiteVisitModal";
 import QuotationModal from "../../components/QuotationModal";
 import NoResponseModal from "../../components/NoResponseModal";
 import FollowUpDateModal from "../../components/FollowUpDateModal";
 import AuditHistoryTab from "../../components/AuditHistoryTab";
-import SalesLiveTrackerModal from "../../components/BackOffice/SalesLiveTrackerModal";
 
 // ======================================================
 // CONSTANTS & DESIGN SYSTEM
@@ -458,7 +458,6 @@ const SalesLeads = () => {
   const [statusSaving, setStatusSaving] = useState(false);
   const [notInterestedModalOpen, setNotInterestedModalOpen] = useState(false);
   const [wonModalOpen, setWonModalOpen] = useState(false);
-  const [trackerModalOpen, setTrackerModalOpen] = useState(false);
   const [siteVisitModalOpen, setSiteVisitModalOpen] = useState(false);
   const [siteVisitModalMode, setSiteVisitModalMode] = useState("schedule");
   const [quotationModalOpen, setQuotationModalOpen] = useState(false);
@@ -1752,6 +1751,8 @@ const SalesLeads = () => {
                           </Box>
                         )}
 
+                        <WonProjectFileAction lead={leadDetail} refreshKey={wonModalOpen} onCreate={() => setWonModalOpen(true)} />
+
                         {/* Deal Won Summary Banner */}
                         {leadDetail.status === "Won" && (
                           <Box sx={{ p: 1.5, borderRadius: "10px", backgroundColor: "#F0FDF4", border: "1px solid #BBF7D0" }}>
@@ -1762,23 +1763,7 @@ const SalesLeads = () => {
                                   Won Deal Confirmed
                                 </Typography>
                               </Stack>
-                              <Button
-                                size="small"
-                                variant="contained"
-                                onClick={() => setTrackerModalOpen(true)}
-                                sx={{
-                                  textTransform: "none",
-                                  fontSize: "0.72rem",
-                                  fontWeight: 700,
-                                  bgcolor: "#00B5EF",
-                                  "&:hover": { bgcolor: "#0095c5" },
-                                  borderRadius: 1.5,
-                                  px: 1.5,
-                                  py: 0.4,
-                                }}
-                              >
-                                View 17-Stage Tracker
-                              </Button>
+
                             </Stack>
                             <Typography sx={{ fontSize: "0.8rem", color: "#14532D", pl: 2.8 }}>
                               Capacity: <strong>{leadDetail.required_kw || "N/A"} kW</strong> • Deal Amount: <strong>₹{leadDetail.deal_amount || leadDetail.quotation_amount || "N/A"}</strong> • Payment: <strong>{leadDetail.payment_status || "Pending"}</strong>
@@ -2134,7 +2119,7 @@ const SalesLeads = () => {
           onClose={() => setWonModalOpen(false)}
           lead={leadDetail}
           onSuccess={async (updated = {}) => {
-            showNotification("Lead marked as Won successfully! Congratulations!");
+            showNotification(isWon ? "Project file created successfully!" : "Lead marked as Won successfully! Congratulations!");
             if (leadDetail) {
               setLeadDetail((prev) => ({
                 ...prev,
@@ -2147,15 +2132,6 @@ const SalesLeads = () => {
             }
             await refreshAfterChange();
           }}
-        />
-
-        {/* 17-STAGE REAL-TIME TRACKER MODAL */}
-        <SalesLiveTrackerModal
-          open={trackerModalOpen}
-          onClose={() => setTrackerModalOpen(false)}
-          leadId={leadDetail?.id}
-          leadName={leadDetail?.customer_name}
-          onInitProjectFile={() => setWonModalOpen(true)}
         />
 
         {/* SITE VISIT MODAL (Scheduled & Completed) */}

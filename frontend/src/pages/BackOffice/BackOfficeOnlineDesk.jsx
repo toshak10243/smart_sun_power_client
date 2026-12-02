@@ -27,6 +27,9 @@ import {
   CancelOutlined as CancelIcon,
   ScheduleRounded as TimerIcon,
   RefreshRounded as RefreshIcon,
+  WbSunnyRounded as SunIcon,
+  BoltRounded as BoltIcon,
+  AssignmentRounded as ModIcon,
 } from "@mui/icons-material";
 import {
   getMyQueue,
@@ -249,7 +252,31 @@ export default function BackOfficeOnlineDesk() {
                   displayedPendingFiles.map((file) => (
                     <TableRow key={file.id} hover>
                       <TableCell>
-                        <Typography variant="body2" fontWeight={700} color="#0B3A63">{file.file_number}</Typography>
+                        <Stack direction="row" spacing={0.8} alignItems="center" flexWrap="wrap" sx={{ mb: 0.3 }}>
+                          <Typography variant="body2" fontWeight={700} color="#0B3A63">{file.file_number}</Typography>
+                          {file.is_in_modification || file.modification_type === "Load Extension" ? (
+                            <Chip
+                              size="small"
+                              icon={<BoltIcon sx={{ fontSize: "13px !important", color: "#B45309 !important" }} />}
+                              label={file.extended_load_kw ? `Load File (+${file.extended_load_kw} kW)` : "Load File"}
+                              sx={{ height: 20, fontSize: "0.68rem", fontWeight: 800, bgcolor: "#FEF3C7", color: "#B45309", border: "1px solid #FCD34D" }}
+                            />
+                          ) : file.modification_type === "Name Transfer" ? (
+                            <Chip
+                              size="small"
+                              icon={<ModIcon sx={{ fontSize: "13px !important", color: "#7C3AED !important" }} />}
+                              label="Name Transfer File"
+                              sx={{ height: 20, fontSize: "0.68rem", fontWeight: 800, bgcolor: "#EDE9FE", color: "#7C3AED", border: "1px solid #DDD6FE" }}
+                            />
+                          ) : (
+                            <Chip
+                              size="small"
+                              icon={<SunIcon sx={{ fontSize: "13px !important", color: "#15803D !important" }} />}
+                              label={`Solar File (${file.solar_capacity || 3} kW)`}
+                              sx={{ height: 20, fontSize: "0.68rem", fontWeight: 800, bgcolor: "#DCFCE7", color: "#15803D", border: "1px solid #86EFAC" }}
+                            />
+                          )}
+                        </Stack>
                         <Typography variant="caption" color="text.secondary">{file.aen_office}</Typography>
                       </TableCell>
                       <TableCell>

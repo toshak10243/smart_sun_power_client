@@ -111,6 +111,7 @@ import {
 import { getUsers } from "../../services/userServices";
 import ImportLeadsDialog from "../../components/ImportLeadsDialog";
 import NotInterestedModal from "../../components/NotInterestedModal";
+import WonProjectFileAction from "../../components/BackOffice/WonProjectFileAction";
 import WonStageModal from "../../components/WonStageModal";
 import SiteVisitModal from "../../components/SiteVisitModal";
 import QuotationModal from "../../components/QuotationModal";
@@ -816,6 +817,16 @@ export default function Leads() {
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [usersList, setUsersList] = useState([]);
+  const salesUsers = useMemo(
+    () =>
+      usersList.filter(
+        (user) =>
+          /sales|manager/i.test(user.role_name || "") ||
+          Number(user.role_id) === 2 ||
+          Number(user.role_id) === 3
+      ),
+    [usersList]
+  );
 
   const [kpiLeads, setKpiLeads] = useState([]);
   const [kpiLoading, setKpiLoading] = useState(false);
@@ -1771,7 +1782,7 @@ export default function Leads() {
                   All Assigned Leads
                 </MenuItem>
                 <Divider sx={{ my: 0.5 }} />
-                {usersList.map((u) => {
+                {salesUsers.map((u) => {
                   const roleBadge = u.role_name || (u.role_id === 1 ? "Super Admin" : u.role_id === 2 ? "Manager" : "Sales");
                   return (
                     <MenuItem key={u.id} value={u.id} sx={{ fontSize: "0.8125rem", fontFamily: "'Inter', sans-serif" }}>
@@ -3179,7 +3190,7 @@ export default function Leads() {
                     <MenuItem value="" sx={{ fontSize: "0.8125rem", fontFamily: "'Inter', sans-serif" }}>
                       <em>Unassigned</em>
                     </MenuItem>
-                    {usersList.map((user) => (
+                    {salesUsers.map((user) => (
                       <MenuItem
                         key={user.id}
                         value={user.id}
@@ -3547,6 +3558,7 @@ export default function Leads() {
                       </Select>
                     </Box>
 
+                    <WonProjectFileAction lead={viewLead} refreshKey={Boolean(wonStageLead)} onCreate={() => setWonStageLead(viewLead)} />
                     <Stack direction="row" spacing={1} flexWrap="wrap" gap={1}>
                       <Button size="small" startIcon={<CallIcon sx={{ fontSize: 14 }} />} onClick={() => handleCall(viewLead.mobile_number)} sx={outlinedButtonSx}>
                         Call
@@ -3769,7 +3781,7 @@ export default function Leads() {
               </Box>
             )}
             <Autocomplete
-              options={usersList}
+              options={salesUsers}
               getOptionLabel={(o) => o.full_name || ""}
               value={assignedToUser}
               onChange={(e, v) => setAssignedToUser(v)}
@@ -4068,7 +4080,7 @@ export default function Leads() {
           onClose={() => setWonStageLead(null)}
           lead={wonStageLead}
           onSuccess={async () => {
-            showSnackbar("Lead marked as Won successfully!");
+            showSnackbar(wonStageLead?.status === "Won" ? "Project file created successfully!" : "Lead marked as Won successfully!");
             if (viewDrawerOpen && viewLead?.id === wonStageLead?.id) {
               const res = await getLeadById(wonStageLead.id).catch(() => null);
               if (res?.data) setViewLead(res.data);

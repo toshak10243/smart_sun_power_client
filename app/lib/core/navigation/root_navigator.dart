@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'notification_navigation.dart';
+import '../network/api_client.dart';
+import '../services/app_update_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/app_colors.dart';
 import '../../features/auth/presentation/login_screen.dart';
@@ -19,9 +22,43 @@ class RootNavigator extends ConsumerStatefulWidget {
 }
 
 class _RootNavigatorState extends ConsumerState<RootNavigator> {
+  bool _expiring = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppUpdateService.check(context);
+    });
+    ApiClient.onUnauthorized = () {
+      if (!mounted || _expiring) return;
+      _expiring = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        NotificationNavigation.authenticated = false;
+        NotificationNavigation.pending = null;
+        NotificationNavigation.key.currentState
+            ?.popUntil((route) => route.isFirst);
+        ref.read(authProvider.notifier).expireSession();
+        _expiring = false;
+      });
+    };
+  }
+
+  @override
+  void dispose() {
+    ApiClient.onUnauthorized = null;
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
+    NotificationNavigation.authenticated = authState.isAuthenticated &&
+        authState.user != null &&
+        !authState.isLoading;
+    if (NotificationNavigation.authenticated)
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => NotificationNavigation.flush());
 
     // 1. Initial Launch Loading Indicator
     if (authState.isLoading) {
@@ -157,7 +194,8 @@ class PortalPlaceholder extends ConsumerWidget {
               const SizedBox(height: 16),
               Text(
                 fullName,
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                style:
+                    const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
               Chip(label: Text(roleBadge)),

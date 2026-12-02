@@ -1,3 +1,4 @@
+import { adminFileSections } from '../BackOffice/adminFileSections';
 import React, { useState, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 // Central AuthContext import
@@ -105,7 +106,29 @@ const navigationSections = [
       {
         title: "Back-Office Operations",
         icon: <AssignmentTurnedInRoundedIcon />,
+        isCollapsible: true,
         path: "/back-office",
+        subItems: [
+          {
+            title: "All Files",
+            path: "/back-office",
+          },
+          {
+            title: "Solar Installation",
+            badge: "Direct",
+            path: "/back-office?track=solar",
+          },
+          {
+            title: "Load Extension Files",
+            badge: "Load",
+            path: "/back-office?track=load",
+          },
+          {
+            title: "Admin Approval",
+            badge: "Pass",
+            path: "/back-office?track=approval",
+          },
+        ],
       },
       {
         title: "Project Documents",
@@ -152,6 +175,10 @@ const Sidebar = ({ mobileOpen, handleDrawerToggle, sidebarWidth = 280 }) => {
   // Lead Management collapsible state (open by default or when on /leads route)
   const isLeadRoute = location.pathname.startsWith("/leads");
   const [leadMgmtOpen, setLeadMgmtOpen] = useState(true);
+
+  // Back-Office Operations collapsible state
+  const isBackOfficeRoute = location.pathname.startsWith("/back-office");
+  const [backOfficeMgmtOpen, setBackOfficeMgmtOpen] = useState(true);
 
   // React Context Real-time User & Logout
   const { user, logout } = useAuth();
@@ -210,7 +237,7 @@ const Sidebar = ({ mobileOpen, handleDrawerToggle, sidebarWidth = 280 }) => {
         ...section,
         items: section.items.filter((item) => {
           if (isBackOfficeStaff) {
-            return item.path === "/back-office/analytics" || item.path === "/back-office";
+            return item.path === "/back-office/analytics" || item.path === "/back-office" || item.path === "/documents";
           }
           return true;
         }),
@@ -337,15 +364,18 @@ const Sidebar = ({ mobileOpen, handleDrawerToggle, sidebarWidth = 280 }) => {
             {/* Section Items List */}
             <List disablePadding>
               {section.items.map((item) => {
-                // Collapsible parent (Lead Management)
+                // Collapsible parent (Lead Management & Back-Office Operations)
                 if (item.isCollapsible) {
-                  const isParentActive = isLeadRoute;
+                  const isLead = item.title === "Lead Management";
+                  const isParentActive = isLead ? isLeadRoute : isBackOfficeRoute;
+                  const isOpen = isLead ? leadMgmtOpen : backOfficeMgmtOpen;
+                  const toggleOpen = () => (isLead ? setLeadMgmtOpen((prev) => !prev) : setBackOfficeMgmtOpen((prev) => !prev));
 
                   return (
                     <Box key={item.title} sx={{ mb: 0.4 }}>
                       <ListItem disablePadding>
                         <ListItemButton
-                          onClick={() => setLeadMgmtOpen((prev) => !prev)}
+                          onClick={toggleOpen}
                           sx={{
                             minHeight: 38,
                             borderRadius: "8px",
@@ -371,13 +401,13 @@ const Sidebar = ({ mobileOpen, handleDrawerToggle, sidebarWidth = 280 }) => {
                             {item.icon}
                           </ListItemIcon>
                           <ListItemText
-    primary={
-      <Typography sx={{ fontSize: "0.825rem", fontWeight: isParentActive ? 700 : 500, whiteSpace: "nowrap" }}>
-        {item.title}
-      </Typography>
-    }
-  />
-                          {leadMgmtOpen ? (
+                            primary={
+                              <Typography sx={{ fontSize: "0.825rem", fontWeight: isParentActive ? 700 : 500, whiteSpace: "nowrap" }}>
+                                {item.title}
+                              </Typography>
+                            }
+                          />
+                          {isOpen ? (
                             <KeyboardArrowUpRoundedIcon sx={{ fontSize: "1.15rem", color: "#94A3B8" }} />
                           ) : (
                             <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.15rem", color: "#94A3B8" }} />
@@ -386,15 +416,35 @@ const Sidebar = ({ mobileOpen, handleDrawerToggle, sidebarWidth = 280 }) => {
                       </ListItem>
 
                       {/* Sub-branches */}
-                      <Collapse in={leadMgmtOpen} timeout="auto" unmountOnExit>
+                      <Collapse in={isOpen} timeout="auto" unmountOnExit>
                         <List component="div" disablePadding sx={{ pl: 1.8, mt: 0.3 }}>
-                          {item.subItems.map((sub) => {
-                            const isSubActive =
-                              sub.path === "/leads/followups"
-                                ? location.pathname === "/leads/followups"
-                                : sub.path === "/leads" && sub.title !== "+ Add Lead"
-                                ? location.pathname === "/leads"
-                                : false;
+                          {(['Super Admin','Admin'].includes(roleName) && !isLead ? adminFileSections.map(([track,title])=>({title,path:track==='all'?'/back-office':'/back-office?track='+track})) : roleName === 'Accounts' && !isLead ? [
+                            ['New File Payment Verification Pending','accounts_new_pending'],
+                            ['After Installation Payment Verification Pending','accounts_after_pending'],
+                            ['Final Payment Verification Pending','accounts_final_pending'],
+                            ['Final Payment Verification Completed','accounts_final_done']
+                          ].map(([title,track])=>({title,path:'/back-office?track='+track})) : roleName === 'Back Office Online' && !isLead ? [
+                            ['Load / Name Transfer / New Connection File Pending','online_load_pending'],['Load / Name Transfer / New Connection File Completed','online_load_done'],
+                            ['Loan File Pending','online_loan_pending'],['Loan File Completed','online_loan_done'],
+                            ['Solar File Pending','online_solar_pending'],['Solar File Completed','online_solar_done']
+                          ].map(([title,track])=>({title,path:'/back-office?track='+track})) : roleName === 'Portal Entry' && !isLead ? [
+                            ['Online Installation Pending','portal_installation_pending'],['Online Installation Completed','portal_installation_done'],
+                            ['Subsidy Redeem Pending','portal_subsidy_pending'],['Subsidy Redeemed Completed','portal_subsidy_done']
+                          ].map(([title,track])=>({title,path:'/back-office?track='+track})) : roleName === 'Installation Lead' && !isLead ? [
+                            ['Installation Pending','installation_work_pending'],['Installation Completed','installation_work_done'],
+                            ['Client Feedback Pending','installation_feedback_pending'],['Client Feedback Completed','installation_feedback_done']
+                          ].map(([title,track])=>({title,path:'/back-office?track='+track})) : roleName === 'Loan Officer' && !isLead ? [
+                            ['Loan 1st Installment File Pending','loan_first_pending'],['Loan 1st Installment File Submitted','loan_first_done'],
+                            ['Loan 2nd Installment File Pending','loan_second_pending'],['Loan 2nd Installment File Submitted','loan_second_done']
+                          ].map(([title,track])=>({title,path:'/back-office?track='+track})) : roleName === 'Back Office Field' && !isLead ? [
+                            ['New Load Files Pending','field_load_pending'],['Load Files Submitted','field_load_done'],
+                            ['New Solar Files Pending','field_solar_pending'],['Solar Files Submitted','field_solar_done'],
+                            ['Solar Work Completion Pending','field_work_pending'],['Solar Work Completion Submitted','field_work_done'],
+                            ['Meter Installation Pending','field_meter_pending'],['Meter Installation Completed','field_meter_done']
+                          ].map(([title,track])=>({title,path:'/back-office?track='+track})) : item.subItems).filter(sub => (!isBackOfficeStaff || sub.path !== "/back-office?track=approval") && (!["Installation Lead", "Portal Entry", "Accounts"].includes(roleName) || sub.path !== "/back-office?track=load")).map((sub) => {
+                            const isSubActive = sub.path.includes("?")
+                              ? `${location.pathname}${location.search}` === sub.path
+                              : location.pathname === sub.path && (isLead || !location.search);
 
                             return (
                               <ListItem disablePadding key={sub.title} sx={{ mb: 0.3 }}>

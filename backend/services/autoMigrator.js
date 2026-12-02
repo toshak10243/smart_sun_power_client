@@ -60,7 +60,7 @@ async function runPhase2Migrations() {
             (9, 'Work Completion at AEN Office', 'Back Office Field', 24),
             (10, 'Loan 2nd Check (Disbursement Docs)', 'Loan Officer', 24),
             (11, 'Meter Installed', 'Back Office Field', 24),
-            (12, 'Plant Start', 'Back Office Field', 24),
+            (12, 'Plant Start', 'Installation Lead', 24),
             (13, 'WiFi Connected', 'Back Office Field', 24),
             (14, 'Customer Explanation', 'Back Office Field', 24),
             (15, 'Payment Check-up & Ledger Verification', 'Accounts', 24),
@@ -102,6 +102,7 @@ async function runPhase2Migrations() {
                 stage_status ENUM('Pending','Submitted','Hold','Cancelled','In Process') NOT NULL DEFAULT 'Pending',
                 file_status VARCHAR(30) DEFAULT 'Active',
                 is_in_modification TINYINT(1) DEFAULT 0,
+                sub_pipeline_step VARCHAR(50) DEFAULT 'Step A',
                 is_sub_pipeline_active TINYINT(1) NOT NULL DEFAULT 0,
                 sub_pipeline_status ENUM('Pending','Paid','Due','Completed') DEFAULT 'Pending',
                 created_by INT DEFAULT NULL,
@@ -123,6 +124,45 @@ async function runPhase2Migrations() {
         } catch(e) {}
         try {
             await db.query(`ALTER TABLE project_files ADD COLUMN version INT NOT NULL DEFAULT 1`);
+        } catch(e) {}
+        try {
+            await db.query(`ALTER TABLE project_files ADD COLUMN sub_pipeline_step VARCHAR(50) DEFAULT 'Step A'`);
+        } catch(e) {}
+        try {
+            await db.query(`ALTER TABLE project_files ADD COLUMN is_sub_pipeline_active TINYINT(1) DEFAULT 0`);
+        } catch(e) {}
+        try {
+            await db.query(`ALTER TABLE project_files ADD COLUMN sub_pipeline_status VARCHAR(50) DEFAULT 'Pending'`);
+        } catch(e) {}
+        try {
+            await db.query(`ALTER TABLE project_files ADD COLUMN rate_approval_status ENUM('Pending','Approved','On Hold','Rejected') DEFAULT 'Pending'`);
+        } catch(e) {}
+        try {
+            await db.query(`ALTER TABLE project_files ADD COLUMN rate_approved_by INT DEFAULT NULL`);
+        } catch(e) {}
+        try {
+            await db.query(`ALTER TABLE project_files ADD COLUMN rate_approved_at DATETIME DEFAULT NULL`);
+        } catch(e) {}
+        try {
+            await db.query(`ALTER TABLE project_files ADD COLUMN rate_approval_remarks TEXT DEFAULT NULL`);
+        } catch(e) {}
+        try {
+            await db.query(`ALTER TABLE project_files ADD COLUMN loan_amount DECIMAL(12,2) DEFAULT NULL`);
+        } catch(e) {}
+        try {
+            await db.query(`ALTER TABLE project_files ADD COLUMN loan_bank_name VARCHAR(100) DEFAULT NULL`);
+        } catch(e) {}
+        try {
+            await db.query(`ALTER TABLE project_files ADD COLUMN extended_load_kw DECIMAL(6,2) DEFAULT NULL`);
+        } catch(e) {}
+        try {
+            await db.query(`ALTER TABLE project_files ADD COLUMN modification_remarks TEXT DEFAULT NULL`);
+        } catch(e) {}
+        try {
+            await db.query(`ALTER TABLE project_files ADD COLUMN installation_team VARCHAR(100) DEFAULT NULL`);
+        } catch(e) {}
+        try {
+            await db.query(`UPDATE stage_definitions SET assigned_role = 'Installation Lead' WHERE stage_number = 12`);
         } catch(e) {}
         try {
             await db.query(`ALTER TABLE file_stage_logs ADD COLUMN sla_hours_allowed INT DEFAULT 24`);

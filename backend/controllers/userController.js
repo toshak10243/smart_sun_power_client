@@ -16,6 +16,7 @@ const {
     updateUser,
     updateUserStatus,
     softDeleteUser,
+    hardDeleteUser,
     getTeamMembersByManager,
     getManagerAssignmentsSummary,
     getManagerAssignedLeads
@@ -42,19 +43,48 @@ const createUserController = async (req, res) => {
             });
         }
 
-        if ((await checkUsernameExists(username)).length > 0) {
-            return res.status(400).json({ success: false, message: "Username already exists." });
-        }
+        // Check if another ACTIVE user has this username, email, or phone
+        const [activeUsers] = await db.query(
+            `SELECT id, username, email, phone FROM users WHERE (username = ? OR email = ? OR phone = ?) AND is_deleted = 0 LIMIT 1`,
+            [username, email, phone]
+        );
 
-        if ((await checkEmailExists(email)).length > 0) {
-            return res.status(400).json({ success: false, message: "Email already exists." });
-        }
-
-        if ((await checkPhoneExists(phone)).length > 0) {
-            return res.status(400).json({ success: false, message: "Phone number already exists." });
+        if (activeUsers.length > 0) {
+            const matched = activeUsers[0];
+            if (matched.username === username) {
+                return res.status(400).json({ success: false, message: "Username already exists." });
+            }
+            if (matched.email === email) {
+                return res.status(400).json({ success: false, message: "Email already exists." });
+            }
+            if (matched.phone === phone) {
+                return res.status(400).json({ success: false, message: "Phone number already exists." });
+            }
         }
 
         const hashedPassword = await bcrypt.hash(password, 10);
+
+        // Check if a SOFT-DELETED user exists with this phone, email, or username
+        const [deletedUsers] = await db.query(
+            `SELECT id FROM users WHERE (phone = ? OR email = ? OR username = ?) AND is_deleted = 1 LIMIT 1`,
+            [phone, email, username]
+        );
+
+        if (deletedUsers.length > 0) {
+            // Reactivate and update the deleted user record with new details
+            const existingId = deletedUsers[0].id;
+            await db.query(
+                `UPDATE users 
+                 SET role_id = ?, manager_id = ?, full_name = ?, username = ?, email = ?, phone = ?, password = ?, is_deleted = 0, status = 'Active', created_by = ?, updated_at = NOW()
+                 WHERE id = ?`,
+                [role_id, manager_id || null, full_name, username, email, phone, hashedPassword, req.user.id, existingId]
+            );
+
+            return res.status(201).json({
+                success: true,
+                message: "User account reactivated and created successfully."
+            });
+        }
 
         await createUser({
             role_id,
@@ -73,10 +103,10 @@ const createUserController = async (req, res) => {
         });
 
     } catch (error) {
-        console.log(error);
+        console.error("createUserController error:", error);
         return res.status(500).json({
             success: false,
-            message: "Internal Server Error."
+            message: error.sqlMessage || error.message || "Internal Server Error."
         });
     }
 };
@@ -323,7 +353,7 @@ const deleteUserController = async (req, res) => {
             });
         }
 
-        const result = await softDeleteUser(id);
+        const result = await hardDeleteUser(id);
 
         if (result.affectedRows === 0) {
             return res.status(404).json({

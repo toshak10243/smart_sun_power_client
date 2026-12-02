@@ -102,4 +102,6 @@ class ApiEndpoints {
   static const String filesRateApproval = "/files";     // /files/:fileId/rate-approval
   static const String filesExpense = "/files";          // /files/:fileId/expense
   static const String filesDocumentsAll = "/files/documents/all"; // All KYC & Project Documents
+  static const String webFilesQueue = "/files/web/queue";
+  static const String webFiles = "/files/web";
 }

@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import { useEffect } from "react";
 import { BrowserRouter, Routes, Route, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
@@ -24,9 +24,9 @@ import TodaysFollowup from "../pages/Leads/TodaysFollowup";
 import Reports from "../pages/Reports/Reports";
 import Settings from "../pages/Settings/Settings";
 import Profile from "../pages/Profile/Profile";
-import BackOfficeDashboard from "../pages/BackOffice/BackOfficeDashboard";
-import DocumentRepository from "../pages/BackOffice/DocumentRepository";
-import OperationsAnalyticsDashboard from "../pages/BackOffice/OperationsAnalyticsDashboard";
+import WebOperationsWorkspace from "../pages/BackOffice/WebOperationsWorkspace";
+
+
 
 // Manager Pages
 import ManagerDashboard from "../pages/Manager/ManagerDashboard";
@@ -108,9 +108,9 @@ const AppRoutes = () => {
           }
         >
           <Route element={<AdminLayout />}>
-            <Route path="/back-office/analytics" element={<OperationsAnalyticsDashboard />} />
-            <Route path="/back-office" element={<BackOfficeDashboard />} />
-            <Route path="/documents" element={<DocumentRepository />} />
+            <Route path="/back-office/analytics" element={<WebOperationsWorkspace analytics />} />
+            <Route path="/back-office" element={<WebOperationsWorkspace />} />
+            <Route path="/documents" element={<WebOperationsWorkspace documentsOnly />} />
             <Route path="/profile" element={<Profile />} />
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/users" element={<Users />} />

@@ -386,7 +386,6 @@ const Dashboard = () => {
                     size="small"
                     onClick={() => setPeriodFilter(p.id)}
                     sx={{
-                      px: 1.2,
                       py: 0.3,
                       minHeight: 26,
                       height: 26,

@@ -32,10 +32,20 @@ class BackOfficeRepository {
   }
 
   // 1. Create Project File on Lead Won
+  Future<Map<String,dynamic>?> existingProject(int leadId) async {
+    try {
+      final response = await _apiClient.dio.get('/files/web/lead/$leadId');
+      return Map<String,dynamic>.from(response.data['file'] as Map);
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 404) return null;
+      throw _extractErrorMessage(error, 'Unable to check existing project');
+    }
+  }
+
   Future<Map<String, dynamic>> createProjectFile(Map<String, dynamic> data) async {
     try {
       final response = await _apiClient.dio.post(
-        ApiEndpoints.filesCreate,
+        '/files/web/create',
         data: data,
       );
       if (response.data is Map) {
@@ -65,7 +75,7 @@ class BackOfficeRepository {
       });
 
       final response = await _apiClient.dio.post(
-        '${ApiEndpoints.filesDocument}/$fileId/document',
+        '/files/web/$fileId/documents',
         data: formData,
       );
 

@@ -5,9 +5,11 @@ import 'package:firebase_core/firebase_core.dart';
 import 'core/theme/app_theme.dart';
 import 'core/services/firebase_messaging_service.dart';
 import 'features/splash/splash_screen.dart';
+import 'core/navigation/notification_navigation.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  FirebaseMessagingService.onNotificationTap = NotificationNavigation.open;
 
   // Crash-Proofing: Catch framework & platform errors gracefully
   FlutterError.onError = (FlutterErrorDetails details) {
@@ -41,6 +43,7 @@ class SolarCrmApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: NotificationNavigation.key,
       title: 'Solar CRM',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,

@@ -65,21 +65,21 @@ export default function InstallationLeadDesk() {
     loadData();
   }, []);
 
-  // 4 Standard Buckets for Stage 6 (Installation Work)
+  // 4 Standard Buckets for Stage 6 (Installation Work) & Stage 12 (Plant Start)
   const pendingFiles = files.filter(
-    (f) => f.current_stage === 6 && f.file_status !== "On Hold" && f.file_status !== "Cancelled"
+    (f) => (f.current_stage === 6 || f.current_stage === 12) && f.file_status !== "On Hold" && f.file_status !== "Cancelled"
   );
 
   const submittedFiles = files.filter(
-    (f) => f.current_stage > 6 && f.file_status !== "Cancelled" && (f.my_actions_count > 0 || f.current_stage > 6)
+    (f) => (f.current_stage > 6 || f.current_stage > 12) && f.file_status !== "Cancelled" && (f.my_actions_count > 0 || f.current_stage > 6)
   );
 
   const holdFiles = files.filter(
-    (f) => f.file_status === "On Hold" && f.current_stage === 6
+    (f) => f.file_status === "On Hold" && (f.current_stage === 6 || f.current_stage === 12)
   );
 
   const cancelledFiles = files.filter(
-    (f) => f.file_status === "Cancelled" && f.current_stage === 6
+    (f) => f.file_status === "Cancelled" && (f.current_stage === 6 || f.current_stage === 12)
   );
 
   const handleActionClick = (file, action) => {
@@ -254,50 +254,76 @@ export default function InstallationLeadDesk() {
                       />
                     </TableCell>
                     <TableCell align="right">
-                      {/* Buttons: In Process, Completed, Hold, Cancel */}
-                      <Stack direction="row" spacing={0.8} justifyContent="flex-end" flexWrap="nowrap">
-                        <Button
-                          size="small"
-                          variant={file.stage_status === "In Process" ? "outlined" : "contained"}
-                          color="info"
-                          startIcon={<StartIcon sx={{ fontSize: "14px !important" }} />}
-                          disabled={file.stage_status === "In Process"}
-                          onClick={() => handleActionClick(file, "In Process")}
-                          sx={{ height: 28, px: 1.2, fontSize: "0.72rem", fontWeight: 700, borderRadius: "6px", textTransform: "none", whiteSpace: "nowrap" }}
-                        >
-                          {file.stage_status === "In Process" ? "In Process ✓" : "In Process"}
-                        </Button>
-                        <Button
-                          size="small"
-                          variant="contained"
-                          color="success"
-                          startIcon={<SubmitIcon sx={{ fontSize: "14px !important" }} />}
-                          onClick={() => handleActionClick(file, "Submit")}
-                          sx={{ height: 28, px: 1.2, fontSize: "0.72rem", fontWeight: 700, borderRadius: "6px", textTransform: "none", whiteSpace: "nowrap" }}
-                        >
-                          Completed
-                        </Button>
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          color="warning"
-                          startIcon={<HoldIcon sx={{ fontSize: "14px !important" }} />}
-                          onClick={() => handleActionClick(file, "Hold")}
-                          sx={{ height: 28, px: 1.2, fontSize: "0.72rem", fontWeight: 700, borderRadius: "6px", textTransform: "none", whiteSpace: "nowrap" }}
-                        >
-                          Hold
-                        </Button>
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          color="error"
-                          startIcon={<CancelIcon sx={{ fontSize: "14px !important" }} />}
-                          onClick={() => handleActionClick(file, "Cancel")}
-                          sx={{ height: 28, px: 1.2, fontSize: "0.72rem", fontWeight: 700, borderRadius: "6px", textTransform: "none", whiteSpace: "nowrap" }}
-                        >
-                          Cancel
-                        </Button>
-                      </Stack>
+                      {file.current_stage === 12 ? (
+                        /* Stage 12 (Plant Start): Yes / Hold per paper document */
+                        <Stack direction="row" spacing={0.8} justifyContent="flex-end" flexWrap="nowrap">
+                          <Button
+                            size="small"
+                            variant="contained"
+                            color="success"
+                            startIcon={<SubmitIcon sx={{ fontSize: "14px !important" }} />}
+                            onClick={() => handleActionClick(file, "Yes")}
+                            sx={{ height: 28, px: 1.2, fontSize: "0.72rem", fontWeight: 700, borderRadius: "6px", textTransform: "none", whiteSpace: "nowrap" }}
+                          >
+                            Plant Started (Yes)
+                          </Button>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color="warning"
+                            startIcon={<HoldIcon sx={{ fontSize: "14px !important" }} />}
+                            onClick={() => handleActionClick(file, "Hold")}
+                            sx={{ height: 28, px: 1.2, fontSize: "0.72rem", fontWeight: 700, borderRadius: "6px", textTransform: "none", whiteSpace: "nowrap" }}
+                          >
+                            Hold
+                          </Button>
+                        </Stack>
+                      ) : (
+                        /* Stage 6: Buttons: In Process, Completed, Hold, Cancel */
+                        <Stack direction="row" spacing={0.8} justifyContent="flex-end" flexWrap="nowrap">
+                          <Button
+                            size="small"
+                            variant={file.stage_status === "In Process" ? "outlined" : "contained"}
+                            color="info"
+                            startIcon={<StartIcon sx={{ fontSize: "14px !important" }} />}
+                            disabled={file.stage_status === "In Process"}
+                            onClick={() => handleActionClick(file, "In Process")}
+                            sx={{ height: 28, px: 1.2, fontSize: "0.72rem", fontWeight: 700, borderRadius: "6px", textTransform: "none", whiteSpace: "nowrap" }}
+                          >
+                            {file.stage_status === "In Process" ? "In Process ✓" : "In Process"}
+                          </Button>
+                          <Button
+                            size="small"
+                            variant="contained"
+                            color="success"
+                            startIcon={<SubmitIcon sx={{ fontSize: "14px !important" }} />}
+                            onClick={() => handleActionClick(file, "Submit")}
+                            sx={{ height: 28, px: 1.2, fontSize: "0.72rem", fontWeight: 700, borderRadius: "6px", textTransform: "none", whiteSpace: "nowrap" }}
+                          >
+                            Completed
+                          </Button>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color="warning"
+                            startIcon={<HoldIcon sx={{ fontSize: "14px !important" }} />}
+                            onClick={() => handleActionClick(file, "Hold")}
+                            sx={{ height: 28, px: 1.2, fontSize: "0.72rem", fontWeight: 700, borderRadius: "6px", textTransform: "none", whiteSpace: "nowrap" }}
+                          >
+                            Hold
+                          </Button>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color="error"
+                            startIcon={<CancelIcon sx={{ fontSize: "14px !important" }} />}
+                            onClick={() => handleActionClick(file, "Cancel")}
+                            sx={{ height: 28, px: 1.2, fontSize: "0.72rem", fontWeight: 700, borderRadius: "6px", textTransform: "none", whiteSpace: "nowrap" }}
+                          >
+                            Cancel
+                          </Button>
+                        </Stack>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))

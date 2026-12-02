@@ -9,6 +9,7 @@ import 'admin_leads_screen.dart';
 import 'admin_reports_screen.dart';
 import 'admin_profile_screen.dart';
 import 'document_repository_screen.dart';
+import 'management_tools_screen.dart';
 import 'package:solar_crm_mobile/features/sales/presentation/screens/back_office_tasks_screen.dart';
 import '../widgets/admin_drawer.dart';
 
@@ -47,6 +48,8 @@ class _AdminMainLayoutState extends State<AdminMainLayout> {
         return const AdminReportsScreen();
       case 7:
         return const AdminProfileScreen();
+      case 8:
+        return const ManagementToolsScreen(admin:true);
       default:
         return const SizedBox.shrink();
     }
@@ -107,7 +110,7 @@ class _AdminMainLayoutState extends State<AdminMainLayout> {
       ),
       body: IndexedStack(
         index: _currentIndex,
-        children: List.generate(8, (i) => _buildScreen(i)),
+        children: List.generate(9, (i) => _buildScreen(i)),
       ),
 
       // 5-Tab Enterprise Bottom Navigation Bar with Quick "Menu" Drawer trigger

@@ -553,7 +553,11 @@ const updateLeadStatus = async (id, payload, performedBy) => {
   } else if (newStatus === "Site Visit Scheduled") {
     actionType = "Site Visit Scheduled";
   } else if (newStatus === "Site Visit Completed") {
-    actionType = "Site Visit Completed";
+    // `lead_activity_logs.action_type` is an enum in existing databases and
+    // does not include Site Visit Completed. Keep the status in new_value and
+    // use the schema-safe activity type so completing a visit cannot fail the
+    // whole status update with a MySQL enum error.
+    actionType = "Status Changed";
   } else if (newStatus === "No Response") {
     actionType = "Follow-up Added";
   }

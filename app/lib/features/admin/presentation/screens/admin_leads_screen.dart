@@ -6,6 +6,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/indian_states_cities.dart';
 import '../../../../shared_widgets/won_stage_dialog.dart';
+import '../../../../shared_widgets/lead_stage_dialog.dart';
+import '../../../../shared_widgets/lead_project_button.dart';
 import '../../data/admin_leads_service.dart';
 
 class AdminLeadsScreen extends ConsumerStatefulWidget {
@@ -35,6 +37,8 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
   String _priorityFilter = '';
   String _sourceFilter = '';
   String _assignedFilter = '';
+  int _leadPage = 1;
+  static const int _leadsPerPage = 10;
 
   // Options
   final List<String> _statusOptions = const [
@@ -42,6 +46,9 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
     'Contacted',
     'Follow-up Pending',
     'Site Visit Scheduled',
+    'Site Visit Completed',
+    'No Response',
+    'In Progress',
     'Quotation Sent',
     'Negotiation',
     'Won',
@@ -113,15 +120,18 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
   Map<String, dynamic>? _duplicateLeadData;
   bool _duplicateChecking = false;
 
-  Future<void> _checkDuplicateMobile(String val, [void Function(void Function())? setSheetState]) async {
+  Future<void> _checkDuplicateMobile(String val,
+      [void Function(void Function())? setSheetState]) async {
     final clean = val.replaceAll(RegExp(r'\D'), '');
-    final last10 = clean.length > 10 ? clean.substring(clean.length - 10) : clean;
+    final last10 =
+        clean.length > 10 ? clean.substring(clean.length - 10) : clean;
     if (last10.length < 10) {
       void update() {
         _duplicateWarning = false;
         _duplicateLeadData = null;
         _duplicateChecking = false;
       }
+
       setSheetState != null ? setSheetState(update) : setState(update);
       return;
     }
@@ -129,9 +139,11 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
     void setChecking() {
       _duplicateChecking = true;
     }
+
     setSheetState != null ? setSheetState(setChecking) : setState(setChecking);
 
-    final res = await _service.checkDuplicateLead(last10, excludeId: _editingLeadId);
+    final res =
+        await _service.checkDuplicateLead(last10, excludeId: _editingLeadId);
     if (!mounted) return;
 
     void applyRes() {
@@ -204,6 +216,8 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
         final list = res['data'] as List;
         setState(() {
           _leads = list;
+          final totalPages = (list.length / _leadsPerPage).ceil().clamp(1, 999999);
+          if (_leadPage > totalPages) _leadPage = totalPages;
           _kpiSnapshot = list;
           _isLoading = false;
           _isRefreshing = false;
@@ -220,6 +234,59 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
       }
     }
   }
+
+  List<dynamic> get _visibleLeads {
+    final start = (_leadPage - 1) * _leadsPerPage;
+    return _leads.skip(start).take(_leadsPerPage).toList();
+  }
+
+  int get _leadTotalPages =>
+      (_leads.length / _leadsPerPage).ceil().clamp(1, 999999);
+
+  Widget _leadPagination() {
+    if (_leads.length <= _leadsPerPage) return const SizedBox.shrink();
+    final pages = _paginationItems();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 6,
+        runSpacing: 6,
+        children: pages.map((page) {
+          if (page == null) return const SizedBox(width: 18, height: 38, child: Center(child: Text('…')));
+          return SizedBox(
+          width: 38,
+          height: 38,
+          child: OutlinedButton(
+            onPressed: page == _leadPage
+                ? null
+                : () => setState(() => _leadPage = page),
+            style: OutlinedButton.styleFrom(
+              padding: EdgeInsets.zero,
+              backgroundColor:
+                  page == _leadPage ? AppColors.primary : AppColors.card,
+              foregroundColor:
+                  page == _leadPage ? Colors.white : AppColors.primary,
+              side: BorderSide(color: page == _leadPage
+                  ? AppColors.primary
+                  : AppColors.border),
+            ),
+            child: Text('$page'),
+          ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  List<int?> _paginationItems() {
+    final total = _leadTotalPages;
+    if (total <= 7) return List.generate(total, (index) => index + 1);
+    if (_leadPage <= 4) return [1, 2, 3, 4, 5, null, total];
+    if (_leadPage >= total - 3) return [1, null, total - 4, total - 3, total - 2, total - 1, total];
+    return [1, null, _leadPage - 1, _leadPage, _leadPage + 1, null, total];
+  }
+
 
   void _onSearchChanged(String _) {
     _searchDebounce?.cancel();
@@ -263,7 +330,8 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
     }
   }
 
-  InputDecoration _fieldDecoration(String label, {Widget? suffixIcon, String? errorText}) {
+  InputDecoration _fieldDecoration(String label,
+      {Widget? suffixIcon, String? errorText}) {
     final hasErr = errorText != null;
     return InputDecoration(
       labelText: label,
@@ -307,6 +375,7 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
   }
 
   void _openLeadFormModal({Map<String, dynamic>? lead}) {
+    final stageFields = <String, dynamic>{};
     if (lead != null) {
       _editingLeadId = lead['id'];
       _customerNameCtrl.text = lead['customer_name']?.toString() ?? '';
@@ -469,7 +538,8 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (lead != null && lead['status']?.toString() != 'Won') ...[
+                          if (lead != null &&
+                              lead['status']?.toString() != 'Won') ...[
                             Container(
                               width: double.infinity,
                               margin: const EdgeInsets.only(bottom: 16),
@@ -518,10 +588,12 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                             controller: _customerNameCtrl,
                             onChanged: (val) {
                               if (_formErrors.containsKey('customer_name')) {
-                                setSheetState(() => _formErrors.remove('customer_name'));
+                                setSheetState(
+                                    () => _formErrors.remove('customer_name'));
                               }
                             },
-                            decoration: _fieldDecoration('CUSTOMER NAME *', errorText: _formErrors['customer_name']),
+                            decoration: _fieldDecoration('CUSTOMER NAME *',
+                                errorText: _formErrors['customer_name']),
                           ),
                           const SizedBox(height: 12),
 
@@ -549,7 +621,8 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                                           ),
                                         )
                                       : null)),
-                          if (_duplicateWarning && _duplicateLeadData != null) ...[
+                          if (_duplicateWarning &&
+                              _duplicateLeadData != null) ...[
                             const SizedBox(height: 8),
                             Container(
                               width: double.infinity,
@@ -557,7 +630,8 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                               decoration: BoxDecoration(
                                 color: const Color(0xFFFEF2F2),
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: const Color(0xFFFCA5A5)),
+                                border:
+                                    Border.all(color: const Color(0xFFFCA5A5)),
                               ),
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -567,7 +641,8 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         const Text(
                                           'Duplicate Mobile Detected',
@@ -600,7 +675,8 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                             keyboardType: TextInputType.number,
                             onChanged: (val) {
                               if (_formErrors.containsKey('required_kw')) {
-                                setSheetState(() => _formErrors.remove('required_kw'));
+                                setSheetState(
+                                    () => _formErrors.remove('required_kw'));
                               }
                             },
                             decoration: _fieldDecoration(
@@ -616,15 +692,19 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                           DropdownButtonFormField<String>(
                             value: _selectedAssignedUser?.toString(),
                             isExpanded: true,
-                            decoration: _fieldDecoration('ASSIGN TO SALES REP'),
+                            decoration: _fieldDecoration('ASSIGN TO SALES / MANAGER'),
                             items: [
                               const DropdownMenuItem<String>(
                                   value: null, child: Text('Unassigned')),
-                              ..._usersList.map<DropdownMenuItem<String>>((u) =>
+                              ..._usersList.where((u) {
+                                final role = (u['role_name'] ?? '').toString().toLowerCase();
+                                final roleId = u['role_id'];
+                                return role.contains('sales') || role.contains('manager') || roleId == 2 || roleId == 3;
+                              }).map<DropdownMenuItem<String>>((u) =>
                                   DropdownMenuItem(
                                       value: u['id']?.toString(),
                                       child: Text(
-                                          u['full_name']?.toString() ?? 'User',
+                                          '${u['full_name'] ?? 'User'} (${u['role_name'] ?? (u['role_id'] == 2 ? 'Manager' : 'Sales')})',
                                           overflow: TextOverflow.ellipsis))),
                             ],
                             onChanged: (val) => setSheetState(
@@ -654,7 +734,42 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                                           child: Text(s,
                                               overflow: TextOverflow.ellipsis)))
                                       .toList(),
-                                  onChanged: (val) {
+                                  onChanged: (val) async {
+                                    if (lead != null &&
+                                        val != null &&
+                                        val != 'Won') {
+                                      final fields =
+                                          await LeadStageDialog.collect(context,
+                                              int.parse('${lead['id']}'), val);
+                                      if (fields != null && ctx.mounted) {
+                                        setSheetState(() {
+                                          stageFields.clear();
+                                          stageFields.addAll(fields);
+                                          _status = val;
+                                          _remarkCtrl.text =
+                                              '${fields['remark'] ?? ''}';
+                                          if (fields['next_follow_up_date'] !=
+                                              null)
+                                            _selectedNextFollowup =
+                                                DateTime.tryParse(
+                                                    '${fields['next_follow_up_date']}');
+                                          if (fields['site_visit_date'] != null)
+                                            _selectedSiteVisit = DateTime.tryParse(
+                                                '${fields['site_visit_date']}');
+                                          if (fields['quotation_amount'] !=
+                                              null)
+                                            _quotationAmtCtrl.text =
+                                                '${fields['quotation_amount']}';
+                                          if (fields['required_kw'] != null)
+                                            _requiredKwCtrl.text =
+                                                '${fields['required_kw']}';
+                                          if (fields['reason_category'] != null)
+                                            _reasonCategory =
+                                                '${fields['reason_category']}';
+                                        });
+                                      }
+                                      return;
+                                    }
                                     if (val != null) {
                                       setSheetState(() {
                                         _selectedState = val;
@@ -734,10 +849,12 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                             ],
                             onChanged: (val) {
                               if (_formErrors.containsKey('pincode')) {
-                                setSheetState(() => _formErrors.remove('pincode'));
+                                setSheetState(
+                                    () => _formErrors.remove('pincode'));
                               }
                             },
-                            decoration: _fieldDecoration('PINCODE', errorText: _formErrors['pincode']),
+                            decoration: _fieldDecoration('PINCODE',
+                                errorText: _formErrors['pincode']),
                           ),
                           const SizedBox(height: 20),
 
@@ -941,21 +1058,26 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                                   child: TextField(
                                     controller: _dealAmtCtrl,
                                     keyboardType: TextInputType.number,
-                                    decoration: _fieldDecoration('FINAL DEAL AMOUNT (₹) *'),
+                                    decoration: _fieldDecoration(
+                                        'FINAL DEAL AMOUNT (₹) *'),
                                   ),
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: DropdownButtonFormField<String>(
-                                    value: _paymentStatusOptions.contains(_paymentStatus)
+                                    value: _paymentStatusOptions
+                                            .contains(_paymentStatus)
                                         ? _paymentStatus
                                         : null,
                                     isExpanded: true,
-                                    decoration: _fieldDecoration('PAYMENT STATUS *'),
+                                    decoration:
+                                        _fieldDecoration('PAYMENT STATUS *'),
                                     items: _paymentStatusOptions
-                                        .map((p) => DropdownMenuItem(value: p, child: Text(p)))
+                                        .map((p) => DropdownMenuItem(
+                                            value: p, child: Text(p)))
                                         .toList(),
-                                    onChanged: (val) => setSheetState(() => _paymentStatus = val),
+                                    onChanged: (val) => setSheetState(
+                                        () => _paymentStatus = val),
                                   ),
                                 ),
                               ],
@@ -965,15 +1087,18 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                           if (_status == 'Not Interested') ...[
                             const SizedBox(height: 12),
                             DropdownButtonFormField<String>(
-                              value: _reasonCategoryOptions.contains(_reasonCategory)
+                              value: _reasonCategoryOptions
+                                      .contains(_reasonCategory)
                                   ? _reasonCategory
                                   : null,
                               isExpanded: true,
                               decoration: _fieldDecoration('REASON CATEGORY *'),
                               items: _reasonCategoryOptions
-                                  .map((r) => DropdownMenuItem(value: r, child: Text(r)))
+                                  .map((r) => DropdownMenuItem(
+                                      value: r, child: Text(r)))
                                   .toList(),
-                              onChanged: (val) => setSheetState(() => _reasonCategory = val),
+                              onChanged: (val) =>
+                                  setSheetState(() => _reasonCategory = val),
                             ),
                           ],
 
@@ -983,7 +1108,8 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                             controller: _remarkCtrl,
                             maxLines: _status == 'Not Interested' ? 4 : 2,
                             onChanged: (_) {
-                              if (_status == 'Not Interested') setSheetState(() {});
+                              if (_status == 'Not Interested')
+                                setSheetState(() {});
                             },
                             decoration: _fieldDecoration(
                               _status == 'Not Interested'
@@ -995,7 +1121,9 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                             const SizedBox(height: 4),
                             Builder(
                               builder: (_) {
-                                final chars = _remarkCtrl.text.replaceAll(RegExp(r'\s+'), '').length;
+                                final chars = _remarkCtrl.text
+                                    .replaceAll(RegExp(r'\s+'), '')
+                                    .length;
                                 final isMet = chars >= 10;
                                 return Text(
                                   isMet
@@ -1074,21 +1202,24 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                                     });
                                     return;
                                   }
-                                  final kw = double.tryParse(_requiredKwCtrl.text.trim());
+                                  final kw = double.tryParse(
+                                      _requiredKwCtrl.text.trim());
                                   if (kw == null || kw <= 0) {
                                     _showNotification(
                                         'System Capacity (kW) is required and must be > 0 for Won leads!',
                                         isError: true);
                                     return;
                                   }
-                                  final dealAmt = double.tryParse(_dealAmtCtrl.text.trim());
+                                  final dealAmt =
+                                      double.tryParse(_dealAmtCtrl.text.trim());
                                   if (dealAmt == null || dealAmt <= 0) {
                                     _showNotification(
                                         'Final Deal Amount (₹) is required and must be > 0 for Won leads!',
                                         isError: true);
                                     return;
                                   }
-                                  if (_paymentStatus == null || _paymentStatus!.isEmpty) {
+                                  if (_paymentStatus == null ||
+                                      _paymentStatus!.isEmpty) {
                                     _showNotification(
                                         'Payment Status (Advance / Full / Pending) is required for Won leads!',
                                         isError: true);
@@ -1097,13 +1228,16 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                                 }
 
                                 if (_status == 'Not Interested') {
-                                  if (_reasonCategory == null || _reasonCategory!.isEmpty) {
+                                  if (_reasonCategory == null ||
+                                      _reasonCategory!.isEmpty) {
                                     _showNotification(
                                         'Please select a Reason Category for Not Interested!',
                                         isError: true);
                                     return;
                                   }
-                                  final chars = _remarkCtrl.text.replaceAll(RegExp(r'\s+'), '').length;
+                                  final chars = _remarkCtrl.text
+                                      .replaceAll(RegExp(r'\s+'), '')
+                                      .length;
                                   if (chars < 10) {
                                     _showNotification(
                                         'Detailed reason must contain at least 10 alphabets/characters (currently $chars)!',
@@ -1112,7 +1246,8 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                                   }
                                 }
 
-                                if (_duplicateWarning && _duplicateLeadData != null) {
+                                if (_duplicateWarning &&
+                                    _duplicateLeadData != null) {
                                   _showNotification(
                                       'Duplicate Lead: Number already registered with ${_duplicateLeadData!['lead_code']} (${_duplicateLeadData!['customer_name']}).',
                                       isError: true);
@@ -1122,6 +1257,7 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                                 setSheetState(() => _isSavingLead = true);
 
                                 final payload = {
+                                  ...stageFields,
                                   'customer_name':
                                       _customerNameCtrl.text.trim(),
                                   'mobile_number': _mobileCtrl.text.trim(),
@@ -1137,9 +1273,11 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                                   'required_kw': _requiredKwCtrl.text.trim(),
                                   'quotation_amount':
                                       _quotationAmtCtrl.text.trim(),
-                                  'deal_amount': _dealAmtCtrl.text.trim().isNotEmpty
-                                      ? double.tryParse(_dealAmtCtrl.text.trim())
-                                      : null,
+                                  'deal_amount':
+                                      _dealAmtCtrl.text.trim().isNotEmpty
+                                          ? double.tryParse(
+                                              _dealAmtCtrl.text.trim())
+                                          : null,
                                   'payment_status': _paymentStatus,
                                   'reason_category': _reasonCategory,
                                   'lead_source': _leadSource,
@@ -1157,8 +1295,25 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
 
                                 Map<String, dynamic> res;
                                 if (_editingLeadId != null) {
-                                  res = await _service.updateLead(
-                                      _editingLeadId, payload);
+                                  final targetStatus = payload['status'];
+                                  if (stageFields.isEmpty) {
+                                    res = await _service.updateLead(
+                                        _editingLeadId, payload);
+                                  } else {
+                                    res = await LeadStageRules.saveEdit(
+                                        int.parse('$_editingLeadId'), payload, {
+                                      ...stageFields,
+                                      'status': targetStatus,
+                                      'remark': payload['remark'],
+                                      'next_follow_up_date':
+                                          payload['next_follow_up_date'],
+                                      'required_kw': payload['required_kw'],
+                                      'quotation_amount':
+                                          payload['quotation_amount'],
+                                      'site_visit_date':
+                                          payload['site_visit_date']
+                                    });
+                                  }
                                 } else {
                                   res = await _service.createLead(payload);
                                 }
@@ -1233,8 +1388,7 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
           Navigator.pop(ctx);
           WonStageDialog.show(context, freshLead, () {
             _fetchLeads();
-            _showNotification(
-                'Lead marked as Won and Project File created!',
+            _showNotification('Lead marked as Won and Project File created!',
                 isError: false);
           });
         },
@@ -1686,7 +1840,10 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                                           ],
                                           onChanged: (val) {
                                             setState(
-                                                () => _statusFilter = val!);
+                                                () {
+                                              _statusFilter = val!;
+                                              _leadPage = 1;
+                                            });
                                             _fetchLeads();
                                           },
                                         ),
@@ -1717,7 +1874,10 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                                           ],
                                           onChanged: (val) {
                                             setState(
-                                                () => _priorityFilter = val!);
+                                                () {
+                                              _priorityFilter = val!;
+                                              _leadPage = 1;
+                                            });
                                             _fetchLeads();
                                           },
                                         ),
@@ -1740,23 +1900,57 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                                     items: [
                                       const DropdownMenuItem(
                                           value: '',
-                                          child: Text('All Assignees (Everyone)')),
+                                          child:
+                                              Text('All Assignees (Everyone)')),
+                                      const DropdownMenuItem(
+                                          value: 'admin_assigned',
+                                          child: Text(
+                                              'Admin Assigned Leads',
+                                              style: TextStyle(
+                                                  color: AppColors.purple,
+                                                  fontWeight:
+                                                      FontWeight.w800))),
+                                      const DropdownMenuItem(
+                                          value: 'manager_assigned',
+                                          child: Text(
+                                              'Manager Assigned Leads',
+                                              style: TextStyle(
+                                                  color: AppColors.primaryDark,
+                                                  fontWeight:
+                                                      FontWeight.w800))),
                                       const DropdownMenuItem(
                                           value: 'unassigned',
                                           child: Text(
                                               '⚠️ Unassigned Leads (No Rep)',
                                               style: TextStyle(
                                                   color: AppColors.warning,
-                                                  fontWeight: FontWeight.w800))),
-                                      ..._usersList.map((u) => DropdownMenuItem(
+                                                  fontWeight:
+                                                      FontWeight.w800))),
+                                      const DropdownMenuItem(
+                                          value: 'assigned',
+                                          child: Text(
+                                              'All Assigned Leads',
+                                              style: TextStyle(
+                                                  color: AppColors.success,
+                                                  fontWeight:
+                                                      FontWeight.w800))),
+                                      ..._usersList.where((u) {
+                                        final role = (u['role_name'] ?? '').toString().toLowerCase();
+                                        final roleId = u['role_id'];
+                                        return role.contains('sales') || role.contains('manager') || roleId == 2 || roleId == 3;
+                                      }).map((u) => DropdownMenuItem(
                                           value: u['id']?.toString() ?? '',
                                           child: Text(
-                                              '${u['full_name'] ?? 'User'} (${u['role_name'] ?? 'Role'})',
+                                              '${u['full_name'] ?? 'User'} (${u['role_name'] ?? (u['role_id'] == 2 ? 'Manager' : 'Sales')})',
                                               overflow:
                                                   TextOverflow.ellipsis))),
                                     ],
                                     onChanged: (val) {
-                                      setState(() => _assignedFilter = val ?? '');
+                                      setState(
+                                          () {
+                                        _assignedFilter = val ?? '';
+                                        _leadPage = 1;
+                                      });
                                       _fetchLeads();
                                     },
                                   ),
@@ -1799,9 +1993,9 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                               ListView.builder(
                                 shrinkWrap: true,
                                 physics: const NeverScrollableScrollPhysics(),
-                                itemCount: _leads.length,
+                                itemCount: _visibleLeads.length,
                                 itemBuilder: (context, index) {
-                                  final lead = _leads[index];
+                                  final lead = _visibleLeads[index];
                                   final id = lead['id'];
                                   final code =
                                       lead['lead_code']?.toString() ?? '#LD';
@@ -1976,7 +2170,8 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                                                       fontSize: 10,
                                                       fontWeight:
                                                           FontWeight.w800,
-                                                      color: AppColors.textSecondary)),
+                                                      color: AppColors
+                                                          .textSecondary)),
                                             ),
                                           ],
                                         ),
@@ -1986,8 +2181,7 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                                           const SizedBox(height: 5),
                                           Row(
                                             children: [
-                                              const Icon(
-                                                  Icons.badge_outlined,
+                                              const Icon(Icons.badge_outlined,
                                                   size: 13,
                                                   color: AppColors.textMuted),
                                               const SizedBox(width: 4),
@@ -2007,7 +2201,9 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                                           ),
                                         ],
                                         if (lead['created_at'] != null &&
-                                            lead['created_at'].toString().isNotEmpty) ...[
+                                            lead['created_at']
+                                                .toString()
+                                                .isNotEmpty) ...[
                                           const SizedBox(height: 5),
                                           Row(
                                             children: [
@@ -2087,31 +2283,48 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                                                       });
                                                     },
                                                     borderRadius:
-                                                        BorderRadius.circular(8),
+                                                        BorderRadius.circular(
+                                                            8),
                                                     child: Container(
-                                                      margin: const EdgeInsets.only(right: 6),
-                                                      padding: const EdgeInsets.symmetric(
-                                                          horizontal: 9, vertical: 5),
+                                                      margin:
+                                                          const EdgeInsets.only(
+                                                              right: 6),
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 9,
+                                                          vertical: 5),
                                                       decoration: BoxDecoration(
-                                                        color: const Color(0xFFDCFCE7),
-                                                        borderRadius: BorderRadius.circular(8),
+                                                        color: const Color(
+                                                            0xFFDCFCE7),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(8),
                                                         border: Border.all(
-                                                            color: const Color(0xFF10B981)
-                                                                .withOpacity(0.35)),
+                                                            color: const Color(
+                                                                    0xFF10B981)
+                                                                .withOpacity(
+                                                                    0.35)),
                                                       ),
                                                       child: const Row(
-                                                        mainAxisSize: MainAxisSize.min,
+                                                        mainAxisSize:
+                                                            MainAxisSize.min,
                                                         children: [
-                                                          Icon(Icons.emoji_events_rounded,
+                                                          Icon(
+                                                              Icons
+                                                                  .emoji_events_rounded,
                                                               size: 13,
-                                                              color: Color(0xFF10B981)),
+                                                              color: Color(
+                                                                  0xFF10B981)),
                                                           SizedBox(width: 4),
                                                           Text(
                                                             'Won',
                                                             style: TextStyle(
                                                               fontSize: 11,
-                                                              fontWeight: FontWeight.w800,
-                                                              color: Color(0xFF10B981),
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w800,
+                                                              color: Color(
+                                                                  0xFF10B981),
                                                             ),
                                                           ),
                                                         ],
@@ -2148,6 +2361,7 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                                   );
                                 },
                               ),
+                            _leadPagination(),
                           ],
                         ),
                       ),
@@ -2400,7 +2614,8 @@ class _AdminLeadDetailSheetState extends State<_AdminLeadDetailSheet> {
                               fontWeight: FontWeight.w700, fontSize: 12)),
                     ),
                   ),
-                  if (_lead['status']?.toString() != 'Won' && widget.onMarkWon != null) ...[
+                  if (_lead['status']?.toString() != 'Won' &&
+                      widget.onMarkWon != null) ...[
                     const SizedBox(width: 8),
                     Expanded(
                       child: ElevatedButton.icon(
@@ -2432,6 +2647,36 @@ class _AdminLeadDetailSheetState extends State<_AdminLeadDetailSheet> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           _sectionCard('CUSTOMER INFORMATION', [
+                            if (_lead['status'] == 'Won')
+                              LeadProjectButton(
+                                  leadId: int.parse('${_lead['id']}'),
+                                  lead: _lead,
+                                  onChanged: _loadAll),
+                            OutlinedButton.icon(
+                                onPressed: () async {
+                                  final selected = await showDialog<String>(
+                                      context: context,
+                                      builder: (dialog) => SimpleDialog(
+                                          title:
+                                              const Text('Change lead stage'),
+                                          children: LeadStageRules.statuses
+                                              .where((s) => s != 'Won')
+                                              .map((s) => SimpleDialogOption(
+                                                  onPressed: () =>
+                                                      Navigator.pop(dialog, s),
+                                                  child: Text(s)))
+                                              .toList()));
+                                  if (selected != null && context.mounted) {
+                                    final changed = await LeadStageDialog.show(
+                                        context,
+                                        int.parse('${_lead['id']}'),
+                                        selected,
+                                        allowReopen: true);
+                                    if (changed && mounted) _loadAll();
+                                  }
+                                },
+                                icon: const Icon(Icons.sync_alt),
+                                label: const Text('Change stage / Reopen')),
                             _infoRow(
                                 Icons.person_outline_rounded, 'Name', name),
                             _infoRow(Icons.phone_outlined, 'Mobile',
@@ -2476,8 +2721,11 @@ class _AdminLeadDetailSheetState extends State<_AdminLeadDetailSheet> {
                           ]),
                           const SizedBox(height: 14),
                           _sectionCard('ASSIGNMENT & OWNERSHIP', [
-                            _infoRow(Icons.support_agent_rounded, 'Assigned Rep',
-                                _lead['assigned_to_name']?.toString() ?? 'Unassigned'),
+                            _infoRow(
+                                Icons.support_agent_rounded,
+                                'Assigned Rep',
+                                _lead['assigned_to_name']?.toString() ??
+                                    'Unassigned'),
                             _infoRow(Icons.badge_outlined, 'Assigned By',
                                 _lead['assigned_by_name']?.toString() ?? '—'),
                             _infoRow(Icons.person_add_outlined, 'Created By',

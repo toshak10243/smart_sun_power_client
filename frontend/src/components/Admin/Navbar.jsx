@@ -31,6 +31,9 @@ const API_BASE_URL =
 
 // Dynamic Breadcrumbs and Page Title Mapping
 const getPageMetadata = (pathname) => {
+  if (pathname.startsWith("/back-office/analytics")) return { title: "Operations Overview", breadcrumb: "Operations Analytics" };
+  if (pathname.startsWith("/back-office")) return { title: "Back-Office Operations", breadcrumb: "Operations Queue" };
+  if (pathname.startsWith("/documents")) return { title: "Project Documents", breadcrumb: "Documents" };
   if (pathname.startsWith("/users")) return { title: "User Management", breadcrumb: "Users" };
   if (pathname.startsWith("/leads")) return { title: "Lead Management", breadcrumb: "Leads" };
   if (pathname.startsWith("/reports")) return { title: "Reports & Analytics", breadcrumb: "Reports" };

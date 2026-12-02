@@ -6,6 +6,8 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../shared_widgets/not_interested_dialog.dart';
 import '../../../../shared_widgets/won_stage_dialog.dart';
 import '../../../../shared_widgets/audit_history_bottom_sheet.dart';
+import '../../../../shared_widgets/lead_project_button.dart';
+import '../../../../shared_widgets/lead_stage_dialog.dart';
 import '../../data/models/lead_model.dart';
 import '../../data/sales_lead_service.dart';
 import '../../../../core/constants/indian_states_cities.dart';
@@ -23,6 +25,9 @@ const List<String> kStatusOptions = [
   'Contacted',
   'Follow-up Pending',
   'Site Visit Scheduled',
+  'Site Visit Completed',
+  'No Response',
+  'In Progress',
   'Quotation Sent',
   'Negotiation',
   'Won',
@@ -35,6 +40,7 @@ const List<String> kPipelineSteps = [
   'Contacted',
   'Follow-up Pending',
   'Site Visit Scheduled',
+  'Site Visit Completed',
   'Quotation Sent',
   'Negotiation',
   'Won',
@@ -361,7 +367,8 @@ class _FieldLabel extends StatelessWidget {
   }
 }
 
-InputDecoration _fieldDecoration({String? hint, String? error, Widget? suffixIcon}) {
+InputDecoration _fieldDecoration(
+    {String? hint, String? error, Widget? suffixIcon}) {
   return InputDecoration(
     hintText: hint,
     errorText: error,
@@ -1241,6 +1248,45 @@ class _SalesLeadsScreenState extends State<SalesLeadsScreen> {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          ..._paginationItems().map((page) {
+                            if (page == null) {
+                              return const Padding(
+                                padding: EdgeInsets.only(right: 4),
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 34,
+                                  child: Center(child: Text('…')),
+                                ),
+                              );
+                            }
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 4),
+                              child: SizedBox(
+                                width: 34,
+                                height: 34,
+                                child: TextButton(
+                                  onPressed: page == _page || _isLoading
+                                      ? null
+                                      : () {
+                                          setState(() => _page = page);
+                                          _fetchLeads();
+                                        },
+                                  style: TextButton.styleFrom(
+                                    padding: EdgeInsets.zero,
+                                    backgroundColor: page == _page
+                                        ? AppColors.primary
+                                        : AppColors.primarySoft,
+                                    foregroundColor: page == _page
+                                        ? Colors.white
+                                        : AppColors.primary,
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                  child: Text('$page'),
+                                ),
+                              ),
+                            );
+                          }),
                           IconButton(
                             onPressed: _page > 1 && !_isLoading
                                 ? () {
@@ -1298,6 +1344,14 @@ class _SalesLeadsScreenState extends State<SalesLeadsScreen> {
         ),
       ),
     );
+  }
+
+  List<int?> _paginationItems() {
+    final total = _totalPages;
+    if (total <= 7) return List.generate(total, (i) => i + 1);
+    if (_page <= 4) return [1, 2, 3, 4, 5, null, total];
+    if (_page >= total - 3) return [1, null, total - 4, total - 3, total - 2, total - 1, total];
+    return [1, null, _page - 1, _page, _page + 1, null, total];
   }
 }
 
@@ -1592,7 +1646,8 @@ class _AddLeadSheetState extends State<_AddLeadSheet> {
 
   Future<void> _checkDuplicateMobile(String val) async {
     final clean = val.replaceAll(RegExp(r'\D'), '');
-    final last10 = clean.length > 10 ? clean.substring(clean.length - 10) : clean;
+    final last10 =
+        clean.length > 10 ? clean.substring(clean.length - 10) : clean;
     if (last10.length < 10) {
       if (_duplicateLead != null || _duplicateChecking) {
         setState(() {
@@ -2392,109 +2447,56 @@ class _LeadDetailSheetState extends State<_LeadDetailSheet>
   }
 
   // ---------- Form B ----------
-  bool _validateStatusForm() {
-    setState(() {
-      _statusRemarkError = null;
-      _quotationError = null;
-      _siteVisitError = null;
-    });
-    bool valid = true;
-    if (_status == 'Not Interested' && _statusRemarkCtrl.text.trim().isEmpty) {
-      setState(() => _statusRemarkError =
-          'Remark is mandatory when marking as Not Interested.');
-      valid = false;
-    }
-    if (_status == 'Quotation Sent') {
-      final amt = num.tryParse(_quotationCtrl.text.trim());
-      if (amt == null || amt <= 0) {
-        setState(() => _quotationError =
-            'Quotation amount is mandatory when status is Quotation Sent.');
-        valid = false;
-      }
-    }
-    if (_status == 'Site Visit Scheduled' &&
-        _siteVisitDateCtrl.text.trim().isEmpty) {
-      setState(() => _siteVisitError =
-          'Site visit date is mandatory when status is Site Visit Scheduled.');
-      valid = false;
-    }
-    return valid;
-  }
 
   Future<void> _saveStatus() async {
-    if (_lead != null && _status == 'Won') {
-      WonStageDialog.show(context, _lead!, () {
-        _refreshAfterChange();
-      });
+    if (_lead != null && LeadStageRules.closed.contains(_lead!.status)) {
+      _toast('Only Manager/Admin can change a closed lead.', isError: true);
       return;
     }
-    if (_lead != null && _status == 'Not Interested') {
-      NotInterestedDialog.show(context, _lead!, () {
-        _refreshAfterChange();
-      });
-      return;
-    }
-
-    if (!_validateStatusForm()) return;
-    setState(() => _statusSaving = true);
-    final res = await _service.updateLeadStatus(widget.leadId, {
-      'status': _status,
-      if (_statusRemarkCtrl.text.trim().isNotEmpty)
-        'remark': _statusRemarkCtrl.text.trim(),
-      if (_quotationCtrl.text.trim().isNotEmpty)
-        'quotation_amount': num.tryParse(_quotationCtrl.text.trim()),
-      if (_siteVisitDateCtrl.text.trim().isNotEmpty)
-        'site_visit_date': _siteVisitDateCtrl.text.trim(),
+    await _quickStatus(_status, initialFields: {
+      'remark': _statusRemarkCtrl.text,
+      'quotation_amount': _quotationCtrl.text,
+      'site_visit_date': _siteVisitDateCtrl.text
     });
-    if (!mounted) return;
-    setState(() => _statusSaving = false);
-    if (res['success'] == true) {
-      _toast('Lead status updated successfully.');
-      _statusRemarkCtrl.clear();
-      _refreshAfterChange();
-    } else {
-      _toast(res['message'] ?? 'Failed to update status.', isError: true);
-    }
   }
 
   // ---------- Quick status (Won / Lost / stepper) ----------
-  Future<void> _quickStatus(String newStatus) async {
+  Future<void> _quickStatus(String newStatus,
+      {Map<String, dynamic> initialFields = const {}}) async {
+    if (_statusSaving) return;
     if (_lead == null) return;
-    if (newStatus == 'Not Interested') {
-      NotInterestedDialog.show(context, _lead!, () {
-        _refreshAfterChange();
-      });
+    if (LeadStageRules.closed.contains(_lead!.status)) {
+      _toast('Only Manager/Admin can change a closed lead.', isError: true);
+      return;
+    }
+    if (newStatus != 'Won') {
+      setState(() => _statusSaving = true);
+      try {
+        final changed = await LeadStageDialog.show(
+            context, widget.leadId, newStatus,
+            initialFields: initialFields);
+        if (changed && mounted) {
+          _refreshAfterChange();
+        }
+      } finally {
+        if (mounted) setState(() => _statusSaving = false);
+      }
       return;
     }
     if (newStatus == 'Won') {
-      WonStageDialog.show(context, _lead!, () {
-        _refreshAfterChange();
-      });
+      setState(() => _statusSaving = true);
+      try {
+        await WonStageDialog.show(context, _lead!, _refreshAfterChange);
+      } finally {
+        if (mounted) setState(() => _statusSaving = false);
+      }
       return;
-    }
-    setState(() => _statusSaving = true);
-    final res =
-        await _service.updateLeadStatus(widget.leadId, {'status': newStatus});
-    if (!mounted) return;
-    setState(() => _statusSaving = false);
-    if (res['success'] == true) {
-      _toast('Lead marked as "$newStatus".');
-      setState(() => _status = newStatus);
-      _refreshAfterChange();
-    } else {
-      _toast(res['message'] ?? 'Failed to update status.', isError: true);
     }
   }
 
   void _onStepTap(String step) {
     if (_statusSaving) return;
-    if (kStatusNeedsExtra.contains(step)) {
-      setState(() => _status = step);
-      _toast('Fill in the required details below to move to "$step".');
-      _tabController.index = 0;
-    } else {
-      _quickStatus(step);
-    }
+    _quickStatus(step);
   }
 
   // ---------- Form C ----------
@@ -2509,6 +2511,12 @@ class _LeadDetailSheetState extends State<_LeadDetailSheet>
 
   Future<void> _addFollowup() async {
     if (!_validateFollowupForm()) return;
+    if (_statusAfterFollowup.isNotEmpty) {
+      final changed = await LeadStageDialog.show(
+          context, widget.leadId, _statusAfterFollowup);
+      if (!changed || !mounted) return;
+      setState(() => _statusAfterFollowup = '');
+    }
     setState(() => _followupSaving = true);
     final res = await _service.addFollowup(widget.leadId, {
       'note': _followupNoteCtrl.text.trim(),
@@ -2631,11 +2639,13 @@ class _LeadDetailSheetState extends State<_LeadDetailSheet>
                               IconButton(
                                   onPressed: () {
                                     if (lead != null) {
-                                      AuditHistoryBottomSheet.show(context, lead.id);
+                                      AuditHistoryBottomSheet.show(
+                                          context, lead.id);
                                     }
                                   },
                                   tooltip: 'Audit History',
-                                  icon: const Icon(Icons.history_rounded, color: AppColors.primary)),
+                                  icon: const Icon(Icons.history_rounded,
+                                      color: AppColors.primary)),
                               IconButton(
                                   onPressed: () => Navigator.pop(context),
                                   icon: const Icon(Icons.close_rounded)),
@@ -2672,12 +2682,10 @@ class _LeadDetailSheetState extends State<_LeadDetailSheet>
                                                 fontSize: 13)),
                                       ),
                                       OutlinedButton.icon(
-                                        onPressed: _statusSaving
-                                            ? null
-                                            : () => _quickStatus('Contacted'),
+                                        onPressed: null,
                                         icon: const Icon(Icons.replay_outlined,
                                             size: 15),
-                                        label: const Text('Reopen'),
+                                        label: const Text('Manager/Admin only'),
                                         style: _outlinedBtnStyle(
                                                 color: AppColors.danger,
                                                 border: AppColors.danger)
@@ -2868,6 +2876,9 @@ class _LeadDetailSheetState extends State<_LeadDetailSheet>
           const SizedBox(height: 10),
 
           // Won / Lost / Not Interested quick actions
+          if (isWon)
+            LeadProjectButton(
+                leadId: lead.id, lead: lead, onChanged: _refreshAfterChange),
           Row(
             children: [
               Expanded(
@@ -2895,7 +2906,8 @@ class _LeadDetailSheetState extends State<_LeadDetailSheet>
                   label: const Text('Not Int.',
                       maxLines: 1, overflow: TextOverflow.ellipsis),
                   style: _outlinedBtnStyle(
-                      color: AppColors.danger, border: AppColors.dangerSoft).copyWith(
+                          color: AppColors.danger, border: AppColors.dangerSoft)
+                      .copyWith(
                     padding: const MaterialStatePropertyAll(
                         EdgeInsets.symmetric(horizontal: 4)),
                   ),
@@ -2911,7 +2923,9 @@ class _LeadDetailSheetState extends State<_LeadDetailSheet>
                   label: const Text('Lost',
                       maxLines: 1, overflow: TextOverflow.ellipsis),
                   style: _outlinedBtnStyle(
-                      color: AppColors.textSecondary, border: AppColors.border).copyWith(
+                          color: AppColors.textSecondary,
+                          border: AppColors.border)
+                      .copyWith(
                     padding: const MaterialStatePropertyAll(
                         EdgeInsets.symmetric(horizontal: 4)),
                   ),

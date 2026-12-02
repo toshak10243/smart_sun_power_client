@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { getFollowups, getActivityLogs, addFollowup, updateLeadStatus } from "../../services/leadService";
 import NotInterestedModal from "../../components/NotInterestedModal";
+import WonProjectFileAction from "../../components/BackOffice/WonProjectFileAction";
 import WonStageModal from "../../components/WonStageModal";
 import SiteVisitModal from "../../components/SiteVisitModal";
 import QuotationModal from "../../components/QuotationModal";
@@ -510,6 +511,7 @@ export default function LeadDetailModal({ open, onClose, lead, onUpdateLead, onU
             )}
 
             <Grid item xs={12}>
+              <WonProjectFileAction lead={lead} refreshKey={wonModalOpen} onCreate={() => setWonModalOpen(true)} />
               <SectionCard title="Manager Quick Update">
                 {/* Manager Reopen Banner if closed */}
                 {["Won", "Lost", "Not Interested"].includes(lead.status) && (

@@ -35,6 +35,9 @@ import {
   ScheduleRounded as TimerIcon,
   RefreshRounded as RefreshIcon,
   WifiRounded as WifiIcon,
+  WbSunnyRounded as SunIcon,
+  BoltRounded as BoltIcon,
+  AssignmentRounded as ModIcon,
 } from "@mui/icons-material";
 import {
   getMyQueue,
@@ -82,7 +85,7 @@ export default function BackOfficeFieldDesk() {
     loadData();
   }, []);
 
-  const fieldStages = [3, 4, 9, 11, 12, 13, 14];
+  const fieldStages = [3, 4, 9, 11, 13, 14];
   const isFieldFile = (f) =>
     fieldStages.includes(f.current_stage) ||
     (f.current_stage === 0 && f.sub_pipeline_step === "Step B");
@@ -93,7 +96,7 @@ export default function BackOfficeFieldDesk() {
   );
 
   const aenFiles = pendingFiles.filter((f) => [3, 4, 9].includes(f.current_stage));
-  const commissioningFiles = pendingFiles.filter((f) => [11, 12, 13, 14].includes(f.current_stage));
+  const commissioningFiles = pendingFiles.filter((f) => [11, 13, 14].includes(f.current_stage));
   const subOfflineFiles = pendingFiles.filter(
     (f) => f.current_stage === 0 && f.sub_pipeline_step === "Step B"
   );
@@ -287,7 +290,7 @@ export default function BackOfficeFieldDesk() {
               sx={{ fontWeight: 600, cursor: "pointer" }}
             />
             <Chip
-              label={`Commissioning & Handover [St. 11, 12, 13, 14] (${commissioningFiles.length})`}
+              label={`Commissioning & Handover [St. 11, 13, 14] (${commissioningFiles.length})`}
               color={pendingSubFilter === "commissioning" ? "success" : "default"}
               size="small"
               onClick={() => setPendingSubFilter("commissioning")}
@@ -329,7 +332,31 @@ export default function BackOfficeFieldDesk() {
                   displayedPendingFiles.map((file) => (
                     <TableRow key={file.id} hover>
                       <TableCell>
-                        <Typography variant="body2" fontWeight={700} color="#0B3A63">{file.file_number}</Typography>
+                        <Stack direction="row" spacing={0.8} alignItems="center" flexWrap="wrap" sx={{ mb: 0.3 }}>
+                          <Typography variant="body2" fontWeight={700} color="#0B3A63">{file.file_number}</Typography>
+                          {file.is_in_modification || file.modification_type === "Load Extension" ? (
+                            <Chip
+                              size="small"
+                              icon={<BoltIcon sx={{ fontSize: "13px !important", color: "#B45309 !important" }} />}
+                              label={file.extended_load_kw ? `Load File (+${file.extended_load_kw} kW)` : "Load File"}
+                              sx={{ height: 20, fontSize: "0.68rem", fontWeight: 800, bgcolor: "#FEF3C7", color: "#B45309", border: "1px solid #FCD34D" }}
+                            />
+                          ) : file.modification_type === "Name Transfer" ? (
+                            <Chip
+                              size="small"
+                              icon={<ModIcon sx={{ fontSize: "13px !important", color: "#7C3AED !important" }} />}
+                              label="Name Transfer File"
+                              sx={{ height: 20, fontSize: "0.68rem", fontWeight: 800, bgcolor: "#EDE9FE", color: "#7C3AED", border: "1px solid #DDD6FE" }}
+                            />
+                          ) : (
+                            <Chip
+                              size="small"
+                              icon={<SunIcon sx={{ fontSize: "13px !important", color: "#15803D !important" }} />}
+                              label={`Solar File (${file.solar_capacity || 3} kW)`}
+                              sx={{ height: 20, fontSize: "0.68rem", fontWeight: 800, bgcolor: "#DCFCE7", color: "#15803D", border: "1px solid #86EFAC" }}
+                            />
+                          )}
+                        </Stack>
                         <Typography variant="caption" color="text.secondary">K-No: {file.k_number}</Typography>
                       </TableCell>
                       <TableCell>
@@ -406,8 +433,8 @@ export default function BackOfficeFieldDesk() {
                               Hold
                             </Button>
                           </Stack>
-                        ) : file.current_stage === 12 || file.current_stage === 14 ? (
-                          /* Stage 12 (Plant Start) & Stage 14 (Explanation): ONLY Yes or Hold. No "No" button! */
+                        ) : file.current_stage === 14 ? (
+                          /* Stage 14 (Explanation): ONLY Yes or No (Hold removed per workflow) */
                           <Stack direction="row" spacing={0.8} justifyContent="flex-end" flexWrap="nowrap">
                             <Button
                               size="small"
@@ -417,21 +444,20 @@ export default function BackOfficeFieldDesk() {
                               onClick={() => handleActionClick(file, "Yes")}
                               sx={{ height: 28, px: 1.2, fontSize: "0.72rem", fontWeight: 700, borderRadius: "6px", textTransform: "none", whiteSpace: "nowrap" }}
                             >
-                              {file.current_stage === 12 ? "Plant Started (Yes)" : "Explanation Done (Yes)"}
+                              Explanation Done (Yes)
                             </Button>
                             <Button
                               size="small"
                               variant="outlined"
-                              color="warning"
-                              startIcon={<HoldIcon sx={{ fontSize: "14px !important" }} />}
-                              onClick={() => handleActionClick(file, "Hold")}
+                              color="error"
+                              onClick={() => handleActionClick(file, "No")}
                               sx={{ height: 28, px: 1.2, fontSize: "0.72rem", fontWeight: 700, borderRadius: "6px", textTransform: "none", whiteSpace: "nowrap" }}
                             >
-                              Hold
+                              No
                             </Button>
                           </Stack>
                         ) : file.current_stage === 13 ? (
-                          /* Stage 13 (WiFi): Yes, No (with mandatory popup), Hold */
+                          /* Stage 13 (WiFi): Yes or No (Hold removed per workflow) */
                           <Stack direction="row" spacing={0.8} justifyContent="flex-end" flexWrap="nowrap">
                             <Button
                               size="small"
@@ -452,19 +478,9 @@ export default function BackOfficeFieldDesk() {
                             >
                               No (With Reason)
                             </Button>
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              color="warning"
-                              startIcon={<HoldIcon sx={{ fontSize: "14px !important" }} />}
-                              onClick={() => handleActionClick(file, "Hold")}
-                              sx={{ height: 28, px: 1.2, fontSize: "0.72rem", fontWeight: 700, borderRadius: "6px", textTransform: "none", whiteSpace: "nowrap" }}
-                            >
-                              Hold
-                            </Button>
                           </Stack>
                         ) : file.current_stage === 11 ? (
-                          /* Stage 11 (Meter Installed): Yes / No / Hold */
+                          /* Stage 11 (Meter Installed): Yes or Hold (No removed per workflow) */
                           <Stack direction="row" spacing={0.8} justifyContent="flex-end" flexWrap="nowrap">
                             <Button
                               size="small"
@@ -475,15 +491,6 @@ export default function BackOfficeFieldDesk() {
                               sx={{ height: 28, px: 1.2, fontSize: "0.72rem", fontWeight: 700, borderRadius: "6px", textTransform: "none", whiteSpace: "nowrap" }}
                             >
                               Meter Installed (Yes)
-                            </Button>
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              color="error"
-                              onClick={() => handleActionClick(file, "No")}
-                              sx={{ height: 28, px: 1.2, fontSize: "0.72rem", fontWeight: 700, borderRadius: "6px", textTransform: "none", whiteSpace: "nowrap" }}
-                            >
-                              No
                             </Button>
                             <Button
                               size="small"

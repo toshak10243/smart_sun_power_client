@@ -30,7 +30,8 @@ exports.createFile = async (req, res) => {
             inverter_kw, inverter_phase, structure_height_front,
             structure_height_back, reference_name, reference_phone,
             advance_amount, payment_mode, reference_number, bank_name,
-            customer_name, phone_number
+            customer_name, phone_number,
+            loan_amount, loan_bank_name, extended_load_kw, modification_remarks
         } = req.body;
 
         if (!lead_id) {
@@ -61,12 +62,19 @@ exports.createFile = async (req, res) => {
         // 3. Get connection for transaction
         connection = await db.getConnection();
         await connection.beginTransaction();
+        // Serialize creation for the same lead, including legacy clients.
+        const [lockedLeads] = await connection.query('SELECT id FROM leads WHERE id=? FOR UPDATE', [lead_id]);
+        if (!lockedLeads.length || await model.getFileByLeadId(connection, lead_id)) {
+            await connection.rollback(); connection.release(); connection = null;
+            return res.status(409).json({ success:false, message:'A project file already exists for this lead.' });
+        }
 
         // 5. Atomic file number
-        const currentYear = new Date().getFullYear();
+        const currentYear = Number(new Intl.DateTimeFormat('en', { year:'numeric',timeZone:'Asia/Kolkata' }).format(new Date()));
         const fileNumber = await model.generateFileNumber(connection, currentYear);
 
         // 6. Create file record
+        const calculatedPhase = (Number(extended_load_kw || current_sanctioned_load) >= 5.0 || (Number(kw_with_subsidy || 0) + Number(kw_without_subsidy || 0)) >= 5.0) ? '3 Phase' : '1 Phase';
         const fileData = {
             file_number: fileNumber,
             lead_id,
@@ -81,8 +89,12 @@ exports.createFile = async (req, res) => {
             current_sanctioned_load: current_sanctioned_load || 1.0,
             modification_type: modification_required ? (modification_type || 'Load Extension') : 'None',
             is_in_modification: !!modification_required,
-            phase_type: phase_type || '1 Phase',
+            extended_load_kw: modification_required ? (extended_load_kw || null) : null,
+            modification_remarks: modification_required ? (modification_remarks || null) : null,
+            phase_type: phase_type || calculatedPhase,
             is_loan: !!is_loan,
+            loan_amount: is_loan ? (loan_amount || null) : null,
+            loan_bank_name: is_loan ? (loan_bank_name || null) : null,
             total_project_cost: total_project_cost || 0.0,
             kw_with_subsidy: kw_with_subsidy || 0.0,
             kw_without_subsidy: kw_without_subsidy || 0.0,
@@ -90,14 +102,16 @@ exports.createFile = async (req, res) => {
             panel_wattage: panel_wattage || '540W',
             inverter_company: inverter_company || 'Standard',
             inverter_kw: inverter_kw || null,
-            inverter_phase: inverter_phase || '1 Phase',
+            inverter_phase: inverter_phase || calculatedPhase,
             structure_height_front: structure_height_front || 0.0,
             structure_height_back: structure_height_back || 0.0,
             other_site_notes: req.body.other_site_notes || null,
             current_stage: modification_required ? 0 : 1,
             stage_status: 'Pending',
             file_status: 'Active',
-            created_by: req.user.id
+            rate_approval_status: 'Pending',
+            created_by: req.user.id,
+            workflow_version: req.webWorkflow ? 2 : 1
         };
 
         const fileId = await model.createProjectFile(connection, fileData);
@@ -332,14 +346,24 @@ exports.stageAction = async (req, res) => {
             return res.status(400).json({ success: false, message: "Photo proof required for Stage 4 (Meter Application)" });
         }
 
-        // 8. Stage 12 or 14 no-block rule
-        if ((Number(stage_number) === 12 || Number(stage_number) === 14) && action === 'No') {
-            return res.status(400).json({ success: false, message: "No option not allowed for this stage. Only Yes or Hold." });
+        // 8. Stage restrictions (per workflow architecture & paper notes)
+        if (Number(stage_number) === 11 && action === 'No') {
+            return res.status(400).json({ success: false, message: "No option not allowed for Meter Installed. Only Yes or Hold." });
+        }
+        if (Number(stage_number) === 12 && action === 'No') {
+            return res.status(400).json({ success: false, message: "No option not allowed for Plant Start. Only Yes or Hold." });
+        }
+        if ((Number(stage_number) === 13 || Number(stage_number) === 14) && action === 'Hold') {
+            return res.status(400).json({ success: false, message: "Hold option not allowed for this stage. Only Yes or No." });
         }
 
         // 9. Stage 13 WiFi reason check
         if (Number(stage_number) === 13 && action === 'No' && (!wifi_not_connected_reason || !wifi_not_connected_reason.trim())) {
             return res.status(400).json({ success: false, message: "Mandatory reason required when WiFi is not connected" });
+        }
+
+        if (Number(stage_number) === 6 && req.body.installation_team) {
+            await db.query(`UPDATE project_files SET installation_team = ?, updated_at = NOW() WHERE id = ?`, [req.body.installation_team.trim(), fileId]);
         }
 
         // Determine next stage & status
@@ -390,10 +414,18 @@ exports.stageAction = async (req, res) => {
 
         const nextSlaDeadline = new Date(Date.now() + stageDef.sla_hours * 3600000);
 
+        let loggedStageName = stageDef.stage_name;
+        if (Number(stage_number) === 0) {
+            const curStep = file.sub_pipeline_step || 'Step A';
+            if (curStep === 'Step A') loggedStageName = 'Part B - 1: File Online';
+            else if (curStep === 'Step B') loggedStageName = 'Part B - 2: Offline File';
+            else if (curStep === 'Step C') loggedStageName = 'Part B - 3: Demand Paid';
+        }
+
         await model.createStageLog(db, {
             file_id: fileId,
             stage_number,
-            stage_name: stageDef.stage_name,
+            stage_name: loggedStageName,
             assigned_role_id: stageDef.stage_number,
             action_taken: action,
             remarks: remarks || null,
@@ -517,6 +549,7 @@ exports.getTracker = async (req, res) => {
 
         const timeline = await model.getFileTimeline(db, file.id);
         const payments = await model.getPaymentsByFileId(db, file.id);
+        const documents = await model.getDocumentsByFileId(db, file.id);
 
         const total_paid = payments
             .filter(p => p.status === 'Verified' || p.is_verified === 1)
@@ -527,13 +560,15 @@ exports.getTracker = async (req, res) => {
         return res.status(200).json({
             success: true,
             file_id: file.id,
+            file,
             file_number: file.file_number,
             current_stage: file.current_stage,
             file_status: file.file_status,
             total_project_cost: total_cost,
             total_paid,
             balance_due: Math.max(0, total_cost - total_paid),
-            timeline
+            timeline,
+            documents
         });
     } catch (error) {
         console.error("getTracker error:", error);
@@ -725,7 +760,7 @@ exports.getSalesWonFiles = async (req, res) => {
         let sql = `
             SELECT pf.*, sd.stage_name as current_stage_name, sd.assigned_role,
                    (SELECT remarks FROM file_stage_logs WHERE file_id = pf.id ORDER BY id DESC LIMIT 1) as latest_remarks,
-                   (SELECT COALESCE(SUM(amount), 0) FROM project_payments WHERE file_id = pf.id) as total_paid
+                   (SELECT COALESCE(SUM(amount), 0) FROM project_payments WHERE file_id = pf.id AND is_verified = 1) as total_paid
             FROM project_files pf
             JOIN leads l ON l.id = pf.lead_id
             LEFT JOIN stage_definitions sd ON sd.stage_number = pf.current_stage
@@ -1051,22 +1086,41 @@ exports.updateRateApproval = async (req, res) => {
             return res.status(403).json({ success: false, message: "Only Super Admin (Pawan) can approve file rates" });
         }
 
-        if (action === 'Hold' && wordCount(remarks) < 10) {
-            return res.status(400).json({ success: false, message: "Minimum 10 words required in remarks to put rate on Hold" });
+        const file = await model.getFileById(db, fileId);
+        if (!file) {
+            return res.status(404).json({ success: false, message: "File not found" });
+        }
+
+        if (['Hold', 'Cancel', 'Reject'].includes(action) && wordCount(remarks) < 10) {
+            return res.status(400).json({ success: false, message: "Minimum 10 words required in remarks for Hold or Reject" });
         }
 
         let newStatus = 'Approved';
-        if (action === 'Hold') newStatus = 'On Hold';
-        else if (action === 'Cancel' || action === 'Reject') newStatus = 'Rejected';
+        let newFileStatus = 'Active';
+        let targetStage = null;
 
-        await model.updateRateApproval(db, fileId, newStatus, req.user.id, remarks);
+        if (action === 'Hold') {
+            newStatus = 'On Hold';
+            newFileStatus = 'On Hold';
+        } else if (action === 'Cancel' || action === 'Reject') {
+            newStatus = 'Rejected';
+            newFileStatus = 'Cancelled';
+        } else {
+            // APPROVE ("Yes — File Cleared")
+            newStatus = 'Approved';
+            newFileStatus = 'Active';
+            const hasModification = !!file.is_in_modification || (file.modification_type && file.modification_type !== 'None');
+            targetStage = hasModification ? 0 : 1;
+        }
+
+        await model.updateRateApproval(db, fileId, newStatus, req.user.id, remarks, newFileStatus, targetStage);
 
         await model.createStageLog(db, {
             file_id: fileId,
             stage_number: 0,
-            stage_name: 'Admin Rate Approval',
-            action_taken: `Rate ${newStatus}`,
-            remarks: remarks || `Rate status set to ${newStatus} by Super Admin`,
+            stage_name: 'Step 0: Initial Entry Gate',
+            action_taken: `Decision: ${newStatus}`,
+            remarks: remarks || `File cleared and approved by Super Admin`,
             performed_by: req.user.id
         });
 

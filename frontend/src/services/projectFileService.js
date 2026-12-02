@@ -52,7 +52,7 @@ export const uploadProjectDocument = async (fileId, formData) => {
 
 // 9. Get Sales Won Files (For Salesperson My Orders page)
 export const getSalesWonFiles = async () => {
-  const response = await api.get("/files/sales/won-files");
+  const response = await api.get("/files/web/queue");
   return response.data;
 };
 

@@ -213,7 +213,7 @@ const notifyLeadCreated = async (leadId, leadCode, customerName, createdByName) 
 // Project File & Pipeline Notifications
 // ==========================================
 
-const notifyFileCreated = async ({ fileId, fileNumber, customerName, kwCapacity, totalCost, createdByUserId, isModification }) => {
+const notifyFileCreated = async ({ fileId, fileNumber, customerName, kwCapacity, totalCost, createdByUserId, isModification, approvalRequired = true }) => {
   const capText = kwCapacity ? ` (${kwCapacity} kW)` : '';
   const costText = totalCost ? ` • ₹${Number(totalCost).toLocaleString('en-IN')}` : '';
 
@@ -227,7 +227,7 @@ const notifyFileCreated = async ({ fileId, fileNumber, customerName, kwCapacity,
 
   // 2. Desk for Stage 1 / Modification Sub-pipeline (Back Office Online - Role 4)
   const deskStage = isModification ? 'Modification Sub-Pipeline' : 'Stage 1: File Online';
-  await sendToRole(4, {
+  if (!approvalRequired) await sendToRole(4, {
     title: '📥 New File In Desk Queue',
     body: `File #${fileNumber} (${customerName}) is ready for processing at ${deskStage}.`,
     type: 'file_created',
@@ -272,6 +272,37 @@ const notifyStageAdvanced = async ({ fileId, fileNumber, customerName, nextStage
     body: `${customerName} advanced to Stage ${nextStageNumber} (${nextStageName}) by ${performedByName || 'staff'}.`,
     type: 'stage_advanced',
     referenceId: fileId,
+  });
+};
+
+// Parallel desk work (for example Jitu's loan branch alongside Suresh's load
+// work) does not change the primary stage, so it needs its own delivery event.
+// Keep the current desk and Super Admin informed even when no next stage is
+// written to project_files.current_stage.
+const notifyParallelDeskCompleted = async ({ fileId, fileNumber, customerName, stageNumber, stageName, deskRoleName, action, performedByName, salesRepId }) => {
+  const actionText = action === 'Hold' ? 'placed on hold' : action === 'In Process' ? 'marked in process' : 'completed';
+  const payload = {
+    type: 'parallel_stage_updated',
+    referenceId: fileId,
+  };
+  if (deskRoleName) {
+    await sendToRoleName(deskRoleName, {
+      title: `📌 Desk task ${actionText}: #${fileNumber}`,
+      body: `${customerName} (File #${fileNumber}) was ${actionText} at ${stageName} by ${performedByName || 'staff'}.`,
+      ...payload,
+    });
+  }
+  if (salesRepId) {
+    await sendToUser(salesRepId, {
+      title: `📈 Parallel desk update: #${fileNumber}`,
+      body: `${stageName} for ${customerName} was ${actionText}.`,
+      ...payload,
+    });
+  }
+  await sendToRole(1, {
+    title: `🚀 Parallel desk update: #${fileNumber}`,
+    body: `${customerName} ${stageName} was ${actionText} by ${performedByName || 'staff'}.`,
+    ...payload,
   });
 };
 
@@ -465,6 +496,7 @@ module.exports = {
   // Project File notifications
   notifyFileCreated,
   notifyStageAdvanced,
+  notifyParallelDeskCompleted,
   notifyFileHold,
   notifyFileResumed,
   notifyFileCancelled,
