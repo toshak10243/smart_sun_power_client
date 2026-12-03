@@ -70,6 +70,7 @@ class _WonStageDialogState extends State<WonStageDialog> {
   final TextEditingController _aenOfficeCtrl = TextEditingController();
 
   // Section 1: Customer & Connection Info
+  final TextEditingController _billCustomerNameCtrl = TextEditingController();
   final TextEditingController _kNumberCtrl = TextEditingController();
   final TextEditingController _refNameCtrl = TextEditingController();
   final TextEditingController _refPhoneCtrl = TextEditingController();
@@ -136,6 +137,7 @@ class _WonStageDialogState extends State<WonStageDialog> {
 
   @override
   void dispose() {
+    _billCustomerNameCtrl.dispose();
     _aenOfficeCtrl.dispose();
     _kNumberCtrl.dispose();
     _refNameCtrl.dispose();
@@ -298,6 +300,9 @@ class _WonStageDialogState extends State<WonStageDialog> {
     if (_panelCompany.trim().isEmpty || _panelWattage.trim().isEmpty || _inverterCompany.trim().isEmpty) {
       errors['equipment'] = 'Enter panel brand, wattage and inverter brand';
     }
+    if (_billCustomerNameCtrl.text.trim().isEmpty) {
+      errors['customer_name'] = 'Enter customer name as per electricity bill';
+    }
     if (_aenOfficeCtrl.text.trim().isEmpty) {
       errors['aen_office'] = 'AEN Office is required';
     }
@@ -369,7 +374,7 @@ class _WonStageDialogState extends State<WonStageDialog> {
           ? {'file_id': _pendingFileId}
           : await _boRepo.createProjectFile({
               'lead_id': _leadId,
-              'customer_name': _customerName,
+              'customer_name': _billCustomerNameCtrl.text.trim(),
               'phone_number': _mobileNumber,
               'reference_name': _refNameCtrl.text.trim(),
               'reference_phone': _refPhoneCtrl.text.trim(),
@@ -652,6 +657,16 @@ class _WonStageDialogState extends State<WonStageDialog> {
                             fontSize: 13,
                             color: Color(0xFF0B3A63))),
                     const SizedBox(height: 8),
+                    TextField(
+                      controller: _billCustomerNameCtrl,
+                      textCapitalization: TextCapitalization.words,
+                      onChanged: (_) => setState(() => _fieldErrors.remove('customer_name')),
+                      decoration: _inputDeco(
+                        'Customer Name (As per Electricity Bill) *',
+                        errorText: _fieldErrors['customer_name'],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
                     TextField(
                       controller: _aenOfficeCtrl,
                       onChanged: (_) {

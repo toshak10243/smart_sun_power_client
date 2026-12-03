@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/navigation/root_navigator.dart';
@@ -14,6 +15,7 @@ class SplashScreen extends ConsumerStatefulWidget {
 class _SplashScreenState extends ConsumerState<SplashScreen>
     with TickerProviderStateMixin {
   late AnimationController _master;
+  String _versionLabel = '';
 
   late Animation<double> _logoScale;
   late Animation<double> _logoFade;
@@ -26,6 +28,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   @override
   void initState() {
     super.initState();
+    PackageInfo.fromPlatform().then((info) {
+      if (mounted) setState(() => _versionLabel = 'v${info.version} (${info.buildNumber})');
+    }).catchError((Object _) {});
 
     _master = AnimationController(
       vsync: this,
@@ -199,7 +204,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                   padding: const EdgeInsets.only(bottom: 28),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
-                    children: const [
+                    children: [
                       SizedBox(
                         width: 20,
                         height: 20,
@@ -219,6 +224,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                           letterSpacing: 0.3,
                         ),
                       ),
+                      if (_versionLabel.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(_versionLabel, style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                      ],
                     ],
                   ),
                 ),

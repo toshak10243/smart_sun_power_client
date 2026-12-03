@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-release=/tmp/ssp-apk-release-4
+release=/tmp/ssp-apk-release-5
 backend=/var/www/solar-crm/backend
 web=/var/www/solar-crm/frontend/dist
 backup=/root/ssp-apk-release-backup-$(date +%Y%m%d%H%M%S)
@@ -12,9 +12,9 @@ python3 - "$backend/controllers/settingsController.js" "$release/settingsControl
 import sys, re
 from pathlib import Path
 source = Path(sys.argv[1]).read_text()
-source, versions = re.subn(r'const latestVersion = "[^"]+";', 'const latestVersion = "1.0.3";', source)
-source, builds = re.subn(r'const latestBuildNumber = \d+;', 'const latestBuildNumber = 4;', source)
-source = re.sub(r'const downloadUrl = "[^"]+";', 'const downloadUrl = "https://smartsunpower.tech/solar_crm.apk?v=4";', source)
+source, versions = re.subn(r'const latestVersion = "[^"]+";', 'const latestVersion = "1.0.4";', source)
+source, builds = re.subn(r'const latestBuildNumber = \d+;', 'const latestBuildNumber = 5;', source)
+source = re.sub(r'const downloadUrl = "[^"]+";', 'const downloadUrl = "https://smartsunpower.tech/solar_crm.apk?v=5";', source)
 source, notes = re.subn(r'const releaseNotes = \[.*?\];', '''const releaseNotes = [
             "Back-office workflow and role-specific notifications synced with web",
             "Lead pagination, status forms and project document improvements",
@@ -41,6 +41,6 @@ sha256sum "$web/solar_crm.apk"
 sleep 2
 curl -fsS 'https://smartsunpower.tech/api/settings/app-update?build_number=1'
 printf '\n'
-curl -fsS 'https://smartsunpower.tech/api/settings/app-update?version=1.0.3&build_number=4'
+curl -fsS 'https://smartsunpower.tech/api/settings/app-update?version=1.0.4&build_number=5'
 printf '\n'
 curl -fsSI 'https://smartsunpower.tech/solar_crm.apk'

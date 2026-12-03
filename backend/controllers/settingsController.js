@@ -125,11 +125,13 @@ const checkAppUpdateController = async (req, res) => {
 
         // Current Latest App Version configuration
         // In the future this can also be fetched from the database settings table
-        const latestVersion = "1.0.3";
-        const latestBuildNumber = 4;
+        const latestVersion = "1.0.4";
+        const latestBuildNumber = 5;
         const isForceUpdate = false; // true if critical breaking change
-        const downloadUrl = "https://smartsunpower.tech/solar_crm.apk?v=4";
+        const downloadUrl = "https://smartsunpower.tech/solar_crm.apk?v=5";
         const releaseNotes = [
+            "Enter customer name manually as per electricity bill, separate from lead contact",
+            "Operations and project documents compatibility fixes",
             "Back-office workflow and role-specific notifications synced with web",
             "Lead pagination, status forms and project document improvements",
             "Blank project intake with manual AEN and inverter phase selection",

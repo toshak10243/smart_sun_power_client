@@ -11,6 +11,11 @@ void main() {
     for (final field in tester.widgetList<TextField>(find.byType(TextField))) {
       expect(field.controller?.text ?? '', isEmpty);
     }
+    final billName = find.widgetWithText(TextField, 'Customer Name (As per Electricity Bill) *');
+    expect(billName, findsOneWidget);
+    await tester.enterText(billName, 'Electricity Bill Holder');
+    expect(find.text('Electricity Bill Holder'), findsOneWidget);
+    expect(find.text('Test • 9999999999'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Select inverter phase'), 300,
         scrollable: find.byType(Scrollable).first);
     await tester.tap(find.byKey(const ValueKey('won-inverter-phase')));
